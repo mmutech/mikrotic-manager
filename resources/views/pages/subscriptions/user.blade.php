@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\SubscriptionType;
+use App\Models\Router;
 use App\Models\User;
 use App\Services\SubscriptionPricingService;
 use App\Services\SubscriptionService;
@@ -19,6 +20,8 @@ new #[Layout('layouts::app')] #[Title('Manage subscription')] class extends Comp
 
     public string $currency = 'NGN';
 
+    public string $routerId = '';
+
     public bool $showDeactivateConfirmation = false;
 
     public function mount(User $user, SubscriptionPricingService $pricing): void
@@ -27,6 +30,7 @@ new #[Layout('layouts::app')] #[Title('Manage subscription')] class extends Comp
         $this->user = $user;
         $this->currency = $pricing->currency();
         $this->price = (string) $pricing->priceFor(SubscriptionType::Monthly);
+        $this->routerId = (string) ($this->user->routers()->value('public_id') ?? Router::query()->visibleTo(auth()->user(), false)->value('public_id') ?? '');
     }
 
     public function updatedType(SubscriptionPricingService $pricing): void
@@ -39,11 +43,56 @@ new #[Layout('layouts::app')] #[Title('Manage subscription')] class extends Comp
         $this->authorize('viewAny', User::class);
         $validated = $this->validate([
             'type' => ['required', Rule::enum(SubscriptionType::class)],
+            'routerId' => ['sometimes', 'string', 'max:64'],
         ]);
 
-        $service->activate($this->user, SubscriptionType::from($validated['type']));
+        $router = null;
+
+        if ($validated['routerId'] ?? null) {
+            $router = Router::query()
+                ->visibleTo(auth()->user(), false)
+                ->where(function ($query) use ($validated): void {
+                    $query->where('public_id', $validated['routerId'])
+                        ->orWhere('id', $validated['routerId']);
+                })
+                ->firstOrFail();
+        }
+
+        $service->activate($this->user, SubscriptionType::from($validated['type']), router: $router);
 
         session()->flash('status', 'Subscription activated until '.$this->user->fresh()->activeSubscription()?->expires_at?->format('Y-m-d').'.');
+        $this->redirectRoute('subscriptions.manage', navigate: true);
+    }
+
+    public function approvePending(int $subscriptionId, SubscriptionService $service): void
+    {
+        $this->authorize('viewAny', User::class);
+
+        $pending = $this->user->subscriptions()
+            ->whereKey($subscriptionId)
+            ->where('status', 'pending')
+            ->firstOrFail();
+
+        // Mirror the API approval path: the server-selected plan price is
+        // applied when the request is approved, not a client-supplied amount.
+        $service->activate($this->user, $pending->type, router: $pending->router);
+
+        session()->flash('status', 'Requested '.$pending->typeLabel().' subscription activated'.($pending->router ? ' for '.$pending->router->name : '').'.');
+        $this->redirectRoute('subscriptions.manage', navigate: true);
+    }
+
+    public function rejectPending(int $subscriptionId, SubscriptionService $service): void
+    {
+        $this->authorize('viewAny', User::class);
+
+        $pending = $this->user->subscriptions()
+            ->whereKey($subscriptionId)
+            ->where('status', 'pending')
+            ->firstOrFail();
+
+        $service->reject($this->user, $pending->router);
+
+        session()->flash('status', 'Subscription request rejected.');
         $this->redirectRoute('subscriptions.manage', navigate: true);
     }
 
@@ -70,9 +119,11 @@ new #[Layout('layouts::app')] #[Title('Manage subscription')] class extends Comp
     {
         return $this->view([
             'subscription' => $this->user->activeSubscription(),
+            'pendingRequests' => $this->user->subscriptions()->where('status', 'pending')->latest()->get(),
             'history' => $this->user->subscriptions()->latest()->limit(20)->get(),
             'plans' => $pricing->options(),
             'currency' => $this->currency,
+            'routers' => Router::query()->visibleTo(auth()->user(), false)->orderBy('name')->get(),
         ])->title('Manage subscription');
     }
 };
@@ -88,7 +139,7 @@ new #[Layout('layouts::app')] #[Title('Manage subscription')] class extends Comp
     @if ($subscription)
         <div class="mm-card p-6">
             <p class="text-sm font-semibold text-slate-900">Active until {{ $subscription->expires_at->format('Y-m-d') }}</p>
-            <p class="mt-1 text-sm text-slate-600">{{ $subscription->typeLabel() }} · {{ $subscription->daysRemaining() }} days remaining · {{ $subscription->currency }} {{ number_format($subscription->amount, 2) }}</p>
+            <p class="mt-1 text-sm text-slate-600">{{ $subscription->typeLabel() }} · {{ $subscription->router?->name ?? 'No router' }} · {{ $subscription->daysRemaining() }} days remaining · {{ $subscription->currency }} {{ number_format($subscription->amount, 2) }}</p>
             <button wire:click="openDeactivateConfirmation" class="mm-btn-danger mt-4">Deactivate</button>
         </div>
     @else
@@ -112,8 +163,64 @@ new #[Layout('layouts::app')] #[Title('Manage subscription')] class extends Comp
     @endif
 
     <form wire:submit="activate" class="mm-card space-y-5 p-6">
-        <h2 class="text-lg font-semibold text-slate-900">Activate / Extend</h2>
+        <div>
+            <h2 class="text-lg font-semibold text-slate-900">Activate / Extend</h2>
+            <p class="mt-1 text-sm text-slate-500">Review the plan this user requested, then activate or reject it.</p>
+        </div>
+
+        @if ($pendingRequests->isNotEmpty())
+            <div class="rounded-xl border border-amber-300 bg-amber-50 p-4">
+                <div class="flex items-start justify-between gap-3">
+                    <div>
+                        <h3 class="text-sm font-semibold text-amber-950">Requested by {{ $user->name }}</h3>
+                        <p class="mt-0.5 text-xs text-amber-800">The price below is the server-selected price for the requested plan.</p>
+                    </div>
+                    <span class="mm-badge bg-amber-100 text-amber-800 ring-amber-600/20">Pending</span>
+                </div>
+                <div class="mt-4 space-y-3">
+                    @foreach ($pendingRequests as $pending)
+                        <div class="flex flex-col gap-3 rounded-lg border border-amber-200 bg-white p-3 sm:flex-row sm:items-center sm:justify-between">
+                            <div class="text-sm">
+                                <p class="font-semibold text-slate-900">{{ $pending->typeLabel() }} · {{ $pending->durationDays() }} days</p>
+                                <p class="mt-0.5 text-xs text-slate-500">
+                                    {{ $pending->router?->name ?? 'No router' }} ·
+                                    {{ $pending->currency }} {{ number_format((float) $pending->amount, 2) }} ·
+                                    requested {{ $pending->created_at->format('Y-m-d') }}
+                                </p>
+                            </div>
+                            <div class="flex shrink-0 gap-2">
+                                <button type="button" wire:click="approvePending({{ $pending->getKey() }})" wire:loading.attr="disabled" class="mm-btn-primary">
+                                    Activate requested plan
+                                </button>
+                                <button type="button" wire:click="rejectPending({{ $pending->getKey() }})" wire:loading.attr="disabled" class="mm-btn-secondary">
+                                    Reject request
+                                </button>
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
+            </div>
+        @else
+            <p class="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-600">No pending request from this user.</p>
+        @endif
+
+        <div>
+            <h3 class="text-sm font-semibold text-slate-900">Manual activation</h3>
+            <p class="mt-0.5 text-xs text-slate-500">Use this when no request is pending or an administrator needs to set a different plan.</p>
+        </div>
+
         <div class="grid gap-4 sm:grid-cols-2">
+            <div>
+                <label class="mm-label">Router</label>
+                <select wire:model="routerId" class="mm-input">
+                    @forelse ($routers as $routerOption)
+                        <option value="{{ $routerOption->public_id }}">{{ $routerOption->name }}</option>
+                    @empty
+                        <option value="">No routers available</option>
+                    @endforelse
+                </select>
+                @error('routerId') <p class="mm-error">{{ $message }}</p> @enderror
+            </div>
             <div>
                 <label class="mm-label">Plan</label>
                 <select wire:model="type" class="mm-input">
@@ -141,6 +248,7 @@ new #[Layout('layouts::app')] #[Title('Manage subscription')] class extends Comp
             <thead class="bg-slate-50">
                 <tr>
                     <th class="mm-th">Plan</th>
+                    <th class="mm-th">Router</th>
                     <th class="mm-th">Duration</th>
                     <th class="mm-th">Price</th>
                     <th class="mm-th">Status</th>
@@ -150,16 +258,25 @@ new #[Layout('layouts::app')] #[Title('Manage subscription')] class extends Comp
             </thead>
             <tbody class="divide-y divide-slate-100 bg-white">
                 @forelse ($history as $row)
+                    @php
+                        $statusBadge = match ($row->status) {
+                            'active', 'approved' => 'bg-emerald-50 text-emerald-700 ring-emerald-600/20',
+                            'pending' => 'bg-amber-50 text-amber-800 ring-amber-600/20',
+                            'rejected' => 'bg-red-50 text-red-700 ring-red-600/20',
+                            default => 'bg-slate-100 text-slate-600 ring-slate-500/20',
+                        };
+                    @endphp
                     <tr>
                         <td class="mm-td">{{ $row->typeLabel() }}</td>
+                        <td class="mm-td">{{ $row->router?->name ?? '—' }}</td>
                         <td class="mm-td">{{ $row->durationDays() }} days</td>
                         <td class="mm-td">{{ $row->currency }} {{ number_format($row->amount, 2) }}</td>
-                        <td class="mm-td text-xs">{{ $row->status }}</td>
+                        <td class="mm-td"><span class="mm-badge {{ $statusBadge }}">{{ ucfirst($row->status) }}</span></td>
                         <td class="mm-td text-xs">{{ $row->starts_at?->format('Y-m-d') ?? '—' }}</td>
                         <td class="mm-td text-xs">{{ $row->expires_at?->format('Y-m-d') ?? '—' }}</td>
                     </tr>
                 @empty
-                    <tr><td colspan="6" class="mm-td text-center text-slate-500">No subscriptions yet</td></tr>
+                    <tr><td colspan="7" class="mm-td text-center text-slate-500">No subscriptions yet</td></tr>
                 @endforelse
             </tbody>
         </table>

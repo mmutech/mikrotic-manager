@@ -360,6 +360,7 @@ class PlanRouterTest extends TestCase
         $assigned = Router::factory()->create();
         $other = Router::factory()->create();
         $assigned->users()->attach($user->id);
+        $this->grantSubscription($user);
 
         $ownPlan = Plan::factory()->create(['router_id' => $assigned->id]);
         $otherPlan = Plan::factory()->create(['router_id' => $other->id]);

@@ -3,8 +3,12 @@
 namespace App\Http\Controllers\Api;
 
 use App\Enums\SubscriptionType;
+use App\Enums\UserStatus;
+use App\Http\Resources\RouterResource;
 use App\Http\Resources\SubscriptionResource;
 use App\Http\Resources\UserResource;
+use App\Jobs\SendPushNotificationJob;
+use App\Models\Router;
 use App\Models\Subscription;
 use App\Models\User;
 use App\Services\AuditLogger;
@@ -44,6 +48,20 @@ class SubscriptionController extends Controller
         return $this->json($pricing->options(), 'Subscription plan types.');
     }
 
+    /**
+     * Routers a subscriber may renew for. This intentionally ignores the
+     * subscription gate so an expired account can still submit a request.
+     */
+    public function availableRouters(Request $request): AnonymousResourceCollection
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        return RouterResource::collection(
+            Router::query()->visibleTo($user, false)->orderBy('name')->get()
+        );
+    }
+
     public function requestRenewal(Request $request, AuditLogger $audit, SubscriptionPricingService $pricing): JsonResponse
     {
         /** @var User $user */
@@ -64,27 +82,66 @@ class SubscriptionController extends Controller
 
         $validated = $request->validate([
             'type' => ['sometimes', Rule::enum(SubscriptionType::class)],
+            'router_id' => ['required', 'string', 'max:64'],
         ]);
 
         $type = isset($validated['type'])
             ? SubscriptionType::from($validated['type'])
             : SubscriptionType::Monthly;
 
+        $router = Router::query()
+            // A renewal request must be possible while the subscription is
+            // expired, so only router assignment is required here.
+            ->visibleTo($user, false)
+            ->where(function ($query) use ($validated): void {
+                $query->where('public_id', $validated['router_id'])
+                    ->orWhere('id', $validated['router_id']);
+            })
+            ->firstOrFail();
+
+        // Never trust a client-supplied price: resolve it from the requested plan.
+        $plan = $pricing->plan($type);
+
         $subscription = Subscription::create([
             'user_id' => $user->getKey(),
+            'router_id' => $router->getKey(),
             'plan' => $type->value,
             'type' => $type,
             'status' => 'pending',
-            'amount' => $pricing->priceFor($type),
-            'currency' => $pricing->currency(),
-            'metadata' => ['requested_at' => now()->toIso8601String(), 'source' => 'mobile-api'],
+            'amount' => $plan['price'],
+            'currency' => $plan['currency'],
+            'metadata' => [
+                'requested_at' => now()->toIso8601String(),
+                'source' => 'mobile-api',
+                'requested_plan' => $type->value,
+                'requested_price' => $plan['price'],
+                'router_public_id' => $router->public_id,
+            ],
         ]);
 
         $audit->record('subscription.requested', $subscription, actor: $user);
 
+        $admins = User::query()
+            ->role(Roles::SUPER_ADMIN, 'web')
+            ->where('status', UserStatus::Active->value)
+            ->get();
+
+        SendPushNotificationJob::dispatch(
+            $admins->modelKeys(),
+            'New subscription request',
+            "{$user->name} requested a {$type->label()} subscription renewal for {$router->name}.",
+            ['screen' => 'subscription-requests', 'kind' => 'subscription_request'],
+        );
+
         return $this->json([
             'subscription' => new SubscriptionResource($subscription),
             'pending' => true,
+            'plan' => $plan,
+            'router' => [
+                'id' => $router->getKey(),
+                'public_id' => $router->public_id,
+                'name' => $router->name,
+            ],
         ], 'Renewal request submitted.', SymfonyResponse::HTTP_CREATED);
     }
 
@@ -179,9 +236,22 @@ class SubscriptionController extends Controller
 
         $validated = $request->validate([
             'type' => ['required', Rule::enum(SubscriptionType::class)],
+            'router_id' => ['sometimes', 'string', 'max:64'],
         ]);
 
-        $subscription = $service->activate($user, SubscriptionType::from($validated['type']));
+        $router = null;
+
+        if (isset($validated['router_id'])) {
+            $router = Router::query()
+                ->visibleTo($request->user(), false)
+                ->where(function ($query) use ($validated): void {
+                    $query->where('public_id', $validated['router_id'])
+                        ->orWhere('id', $validated['router_id']);
+                })
+                ->firstOrFail();
+        }
+
+        $subscription = $service->activate($user, SubscriptionType::from($validated['type']), router: $router);
 
         return $this->json([
             'subscription' => new SubscriptionResource($subscription),
@@ -200,7 +270,7 @@ class SubscriptionController extends Controller
             ]);
         }
 
-        $subscription = $service->activate($user, $pending->type);
+        $subscription = $service->activate($user, $pending->type, router: $pending->router);
 
         return $this->json([
             'subscription' => new SubscriptionResource($subscription),

@@ -46,6 +46,7 @@ class RouterPolicyTest extends TestCase
         $this->assertFalse(Gate::allows('test', $router));
 
         $router->users()->attach($user->id);
+        $this->grantSubscription($user);
 
         $this->assertTrue(Gate::allows('view', $router));
         $this->assertTrue(Gate::allows('update', $router));
@@ -90,6 +91,7 @@ class RouterPolicyTest extends TestCase
         $assigned = Router::factory()->create();
         $unassigned = Router::factory()->create();
         $assigned->users()->attach($user->id);
+        $this->grantSubscription($user);
 
         $this->actingAs($user);
 

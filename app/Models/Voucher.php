@@ -125,6 +125,7 @@ class Voucher extends Model
     public function scopeUsable(Builder $query): Builder
     {
         return $query->whereIn('lifecycle_status', [
+            VoucherLifecycleStatus::Available->value,
             VoucherLifecycleStatus::Active->value,
             VoucherLifecycleStatus::Pending->value,
         ]);
@@ -233,7 +234,7 @@ class Voucher extends Model
         return number_format($value, $value >= 10 ? 0 : 1).' '.$units[$power];
     }
 
-    private function hasExhaustedTimeAllowance(): bool
+    public function hasExhaustedTimeAllowance(): bool
     {
         return $this->time_allowance_seconds !== null
             && $this->time_allowance_seconds > 0

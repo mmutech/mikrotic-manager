@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Transaction;
 use App\Services\Payments\PaystackService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 
 class PaystackController extends Controller
@@ -26,6 +27,23 @@ class PaystackController extends Controller
         }
 
         $transaction = Transaction::where('reference', $reference)->first();
+
+        if ($transaction && $transaction->subscription) {
+            $subscription = $transaction->subscription;
+
+            if (Auth::check() && Auth::id() !== $subscription->user_id) {
+                return redirect()->route('subscriptions.index')
+                    ->with('status', 'That payment does not belong to your account.');
+            }
+
+            return redirect()->route('subscriptions.index')->with(
+                'status',
+                $verified
+                    ? 'Payment verified. Your subscription is active.'
+                    : 'Payment could not be verified yet. If you were charged, contact support.',
+            );
+        }
+
         if ($transaction && $transaction->purchase) {
             return redirect()
                 ->route('purchases.show', $transaction->purchase)

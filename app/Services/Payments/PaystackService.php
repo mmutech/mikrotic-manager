@@ -9,6 +9,7 @@ use App\Models\Plan;
 use App\Models\Purchase;
 use App\Models\Router;
 use App\Models\Transaction;
+use App\Services\SubscriptionService;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -19,7 +20,7 @@ class PaystackService
     private string $baseUrl;
     private string $secret;
 
-    public function __construct()
+    public function __construct(private readonly SubscriptionService $subscriptions)
     {
         $this->baseUrl = config('services.paystack.base_url');
         $this->secret = config('services.paystack.secret') ?? '';
@@ -104,30 +105,61 @@ class PaystackService
             return ['status' => false, 'data' => $data];
         }
 
-        if ($response->successful() && ($data['status'] ?? false)) {
+        if ($response->successful() && is_array($data) && ($data['status'] ?? false)) {
             $status = $data['data']['status'] ?? 'failed';
+            $metadata = $transaction->metadata ?? [];
+            $metadata['gateway_status'] = $status;
+
             if ($status === 'success') {
-                $transaction->update([
+                $update = [
                     'status' => TransactionStatus::Paid,
                     'provider_reference' => $data['data']['reference'] ?? $reference,
                     'paid_at' => now(),
                     'verified_at' => now(),
-                    'gateway_response' => $data,
                     'channel' => $data['data']['channel'] ?? $transaction->channel,
-                ]);
+                    'metadata' => $metadata,
+                ];
+
+                // Subscription transactions keep a compact metadata record;
+                // the legacy gateway_response column is for purchase checkouts.
+                if ($transaction->subscription_id === null) {
+                    $update['gateway_response'] = $data;
+                }
+
+                $transaction->update($update);
 
                 $purchase = $transaction->purchase;
                 if ($purchase && $purchase->status === PurchaseStatus::PendingPayment) {
                     $purchase->update(['status' => PurchaseStatus::Paid]);
                 }
+
+                $subscription = $transaction->subscription;
+                if ($subscription && $subscription->status === 'pending') {
+                    $this->subscriptions->activatePaid($subscription, $transaction);
+                }
             } elseif ($status === 'abandoned') {
-                $transaction->update(['status' => TransactionStatus::Abandoned, 'gateway_response' => $data]);
+                $update = [
+                    'status' => TransactionStatus::Abandoned,
+                    'metadata' => $metadata,
+                ];
+
+                if ($transaction->subscription_id === null) {
+                    $update['gateway_response'] = $data;
+                }
+
+                $transaction->update($update);
             } else {
-                $transaction->update([
+                $update = [
                     'status' => TransactionStatus::Failed,
-                    'gateway_response' => $data,
+                    'metadata' => $metadata,
                     'failure_reason' => $data['data']['gateway_response'] ?? null,
-                ]);
+                ];
+
+                if ($transaction->subscription_id === null) {
+                    $update['gateway_response'] = $data;
+                }
+
+                $transaction->update($update);
             }
         }
 

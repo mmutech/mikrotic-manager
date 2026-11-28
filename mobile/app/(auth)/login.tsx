@@ -15,6 +15,7 @@ import {
 import { useState, type ReactNode } from 'react';
 import {
   Pressable,
+  StatusBar,
   StyleSheet,
   Text,
   TextInput,
@@ -52,7 +53,9 @@ export default function LoginScreen() {
   }
 
   return (
-    <Screen contentStyle={styles.screenContent}>
+    <>
+      <StatusBar barStyle="light-content" />
+      <Screen contentStyle={styles.screenContent} safeAreaStyle={styles.safeArea}>
       <View style={styles.hero}>
         <View style={styles.heroOrbLarge} pointerEvents="none" />
         <View style={styles.heroOrbSmall} pointerEvents="none" />
@@ -62,8 +65,8 @@ export default function LoginScreen() {
             <Router size={24} color={theme.colors.primary} />
           </View>
           <View style={styles.brandText}>
-            <Text style={styles.brandName}>MMU Tech</Text>
-            <Text style={styles.brandTagline}>Network operations suite</Text>
+            <Text style={styles.brandName}>NetVouch</Text>
+            <Text style={styles.brandTagline}>Smart Network. Seamless Access.</Text>
           </View>
         </View>
 
@@ -141,9 +144,10 @@ export default function LoginScreen() {
           <Text style={styles.assuranceText}>Role-based access · Subscription-aware workspace</Text>
         </View>
 
-        <Text style={styles.version}>MMU Tech Mobile · v1.0.0</Text>
+        <Text style={styles.version}>NetVouch Mobile · v1.0.0</Text>
       </View>
-    </Screen>
+      </Screen>
+    </>
   );
 }
 
@@ -177,6 +181,9 @@ function LoginField({
 }
 
 const styles = StyleSheet.create({
+  safeArea: {
+    backgroundColor: theme.colors.primary,
+  },
   screenContent: {
     paddingHorizontal: 0,
     paddingTop: 0,

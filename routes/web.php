@@ -37,6 +37,8 @@ Route::post('/logout', function () {
 
 Route::middleware(['auth', 'active'])->group(function (): void {
     Route::livewire('/subscription', 'pages::subscriptions.index')->name('subscriptions.index');
+    Route::livewire('/subscription/payment/{subscription}', 'pages::subscriptions.payment')->name('subscription.payment');
+    Route::livewire('/notifications', 'pages::notifications.index')->name('notifications.index');
     Route::livewire('/account/password', 'pages::account.password')->name('account.password');
 });
 

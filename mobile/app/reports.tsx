@@ -43,17 +43,32 @@ export default function ReportsScreen() {
   const { user } = useAuth();
   const allowed = canViewReports(user);
   const [tab, setTab] = useState<ReportTab>('vouchers');
+  const [routerFilter, setRouterFilter] = useState('');
+
+  const routers = useResource(
+    () => (allowed ? api.routers.list({ per_page: 100 }) : Promise.resolve(null)),
+    [allowed],
+  );
+  const routerOptions = [
+    { label: 'All assigned routers', value: '' },
+    ...(routers.data?.items.map((item) => ({
+      label: item.name,
+      value: String(item.public_id ?? item.id),
+    })) ?? []),
+  ];
 
   useEffect(() => {
     if (!allowed) router.replace('/(tabs)');
   }, [allowed, router]);
 
   const resource = useResource(async () => {
-    if (tab === 'vouchers') return { tab, data: await api.reports.vouchers() } as const;
-    if (tab === 'revenue') return { tab, data: await api.reports.revenue() } as const;
+    const router = routerFilter || undefined;
+
+    if (tab === 'vouchers') return { tab, data: await api.reports.vouchers(router) } as const;
+    if (tab === 'revenue') return { tab, data: await api.reports.revenue(router) } as const;
     if (tab === 'routers') return { tab, data: await api.reports.routers() } as const;
     return { tab, data: await api.reports.subscriptions() } as const;
-  }, [tab]);
+  }, [tab, routerFilter]);
 
   const result = resource.data;
 
@@ -63,7 +78,15 @@ export default function ReportsScreen() {
     <Screen header={<PageHeader title="Reports" subtitle="Permission-scoped operational reporting" back />}>
       <SelectChips options={TABS} value={tab} onChange={(value) => value && setTab(value)} />
 
-      {resource.loading && !result ? <LoadingState label="Loading report…" /> : null}
+      {tab === 'vouchers' || tab === 'revenue' ? (
+        <SelectChips
+          options={routerOptions}
+          value={routerFilter}
+          onChange={(value) => setRouterFilter(value ?? '')}
+        />
+      ) : null}
+
+      {resource.loading && (!result || result.tab !== tab) ? <LoadingState label="Loading report…" /> : null}
       {resource.error ? <ErrorState message={resource.error.message} onRetry={() => void resource.reload()} /> : null}
 
       {result?.tab === 'vouchers' ? <VoucherReport data={result.data} /> : null}
@@ -110,21 +133,21 @@ function RevenueReportView({ data }: { data: ReportData['revenue'] }) {
     <>
       <Section title="Revenue">
         <Card>
-          <InfoRow label="Total paid" value={formatMoney(data.total_amount, data.by_currency[0]?.currency ?? 'NGN')} />
-          <InfoRow label="Transactions" value={String(data.transaction_count)} />
+          <InfoRow label="Provisioned revenue" value={formatMoney(data.total_amount, data.by_currency[0]?.currency ?? 'NGN')} />
+          <InfoRow label="Vouchers" value={String(data.voucher_count)} />
         </Card>
       </Section>
       <Section title="By currency">
         <Card>
           {data.by_currency.map((row) => (
-            <ListRow key={row.currency} title={row.currency} subtitle={`${row.transactions} transaction(s)`} trailing={<Badge label={formatMoney(row.amount, row.currency)} tone="success" />} />
+            <ListRow key={row.currency} title={row.currency} subtitle={`${row.vouchers} voucher(s)`} trailing={<Badge label={formatMoney(row.amount, row.currency)} tone="success" />} />
           ))}
         </Card>
       </Section>
       <Section title="Monthly">
         <Card>
           {data.monthly.map((row) => (
-            <ListRow key={row.period} title={row.period} subtitle={`${row.transactions} transaction(s)`} trailing={<Badge label={formatMoney(row.amount, row.currencies[0] ?? 'NGN')} />} />
+            <ListRow key={row.period} title={row.period} subtitle={`${row.vouchers} voucher(s)`} trailing={<Badge label={formatMoney(row.amount, row.currencies[0] ?? 'NGN')} />} />
           ))}
         </Card>
       </Section>

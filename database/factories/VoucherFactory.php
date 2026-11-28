@@ -2,6 +2,7 @@
 
 namespace Database\Factories;
 
+use App\Enums\VoucherLifecycleStatus;
 use App\Models\Plan;
 use App\Models\Router;
 use App\Models\Voucher;
@@ -31,7 +32,7 @@ class VoucherFactory extends Factory
             'upload_speed_kbps' => $plan->upload_speed_kbps,
             'download_speed_kbps' => $plan->download_speed_kbps,
             'validity_seconds' => $plan->validity_seconds,
-            'lifecycle_status' => 'pending',
+            'lifecycle_status' => VoucherLifecycleStatus::Available->value,
             'provisioning_status' => 'pending',
         ];
     }

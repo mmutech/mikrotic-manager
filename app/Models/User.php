@@ -56,12 +56,19 @@ class User extends Authenticatable
             'last_login_at' => 'datetime',
             'password_changed_at' => 'datetime',
             'must_change_password' => 'boolean',
+            'notifications_enabled' => 'boolean',
         ];
     }
 
     public function customer(): HasOne
     {
         return $this->hasOne(Customer::class);
+    }
+
+    /** @return HasMany<PushToken> */
+    public function pushTokens(): HasMany
+    {
+        return $this->hasMany(PushToken::class);
     }
 
     public function routers(): BelongsToMany
@@ -82,13 +89,20 @@ class User extends Authenticatable
         return $this->hasMany(Subscription::class);
     }
 
-    public function activeSubscription(): ?Subscription
+    public function activeSubscription(?Router $router = null): ?Subscription
     {
-        return $this->subscriptions()
+        $query = $this->subscriptions()
             ->where('status', 'active')
-            ->where('expires_at', '>', now())
-            ->latest('expires_at')
-            ->first();
+            ->where('expires_at', '>', now());
+
+        if ($router !== null) {
+            $query->where(function ($query) use ($router): void {
+                $query->whereNull('router_id')
+                    ->orWhere('router_id', $router->getKey());
+            });
+        }
+
+        return $query->latest('expires_at')->first();
     }
 
     public function requiresSubscription(): bool
@@ -100,7 +114,7 @@ class User extends Authenticatable
      * Network administrators and sales agents must hold a valid subscription
      * to operate because their router access is subscription-bound.
      */
-    public function hasActiveSubscription(): bool
+    public function hasActiveSubscription(?Router $router = null): bool
     {
         if ($this->isSuperAdmin()) {
             return true;
@@ -109,7 +123,7 @@ class User extends Authenticatable
             return true;
         }
 
-        return $this->activeSubscription() !== null;
+        return $this->activeSubscription($router) !== null;
     }
 
     public function isActive(): bool
@@ -141,7 +155,8 @@ class User extends Authenticatable
             return false;
         }
 
-        return $this->routers()->whereKey($router->getKey())->exists();
+        return $this->routers()->whereKey($router->getKey())->exists()
+            && $this->hasActiveSubscription($router);
     }
 
     public function accessibleRouterIds(): array
@@ -150,7 +165,7 @@ class User extends Authenticatable
             return [];
         }
 
-        return $this->routers()->pluck('routers.id')->all();
+        return Router::query()->visibleTo($this)->pluck('routers.id')->all();
     }
 
     /** @return array<int, string> */

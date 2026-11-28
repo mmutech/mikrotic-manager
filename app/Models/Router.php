@@ -88,6 +88,12 @@ class Router extends Model
             ->withTimestamps();
     }
 
+    /** @return HasMany<Subscription> */
+    public function subscriptions(): HasMany
+    {
+        return $this->hasMany(Subscription::class);
+    }
+
     public function profileMappings(): HasMany
     {
         return $this->hasMany(RouterPlanProfile::class);
@@ -123,13 +129,37 @@ class Router extends Model
         return $this->hasMany(Transaction::class);
     }
 
-    public function scopeVisibleTo(Builder $query, User $user): Builder
+    /**
+     * Routers a user may operate. Subscribers also need an active subscription
+     * covering the router; a null router_id is treated as a legacy subscription
+     * covering every router assigned to that user.
+     */
+    public function scopeVisibleTo(Builder $query, User $user, bool $requireSubscription = true): Builder
     {
         if ($user->isSuperAdmin()) {
             return $query;
         }
 
-        return $query->whereHas('users', fn (Builder $query) => $query->whereKey($user->getKey()));
+        $query->whereHas('users', fn (Builder $query) => $query->whereKey($user->getKey()));
+
+        if ($requireSubscription && $user->requiresSubscription()) {
+            // Do not use whereHas('subscriptions') here: that relation implicitly
+            // requires subscriptions.router_id = routers.id and would exclude the
+            // legacy null-router subscriptions that cover every assigned router.
+            $query->whereExists(function ($query) use ($user): void {
+                $query->selectRaw(1)
+                    ->from('subscriptions')
+                    ->where('subscriptions.user_id', $user->getKey())
+                    ->where('subscriptions.status', 'active')
+                    ->where('subscriptions.expires_at', '>', now())
+                    ->where(function ($query): void {
+                        $query->whereNull('subscriptions.router_id')
+                            ->orWhereColumn('subscriptions.router_id', 'routers.id');
+                    });
+            });
+        }
+
+        return $query;
     }
 
     public function scopeMonitoring(Builder $query): Builder
@@ -190,6 +220,7 @@ class Router extends Model
     {
         return $this->vouchers()
             ->whereIn('lifecycle_status', [
+                VoucherLifecycleStatus::Available->value,
                 VoucherLifecycleStatus::Active->value,
                 VoucherLifecycleStatus::Pending->value,
             ])

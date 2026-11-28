@@ -18,6 +18,7 @@ import {
 } from '@/src/components/ui';
 import { useAction } from '@/src/hooks/useAction';
 import { useResource } from '@/src/hooks/useResource';
+import { statusTone } from '@/src/format';
 import type { Voucher } from '@/src/types';
 
 export default function GenerateVouchersScreen() {
@@ -122,7 +123,18 @@ export default function GenerateVouchersScreen() {
                 key={String(voucher.id)}
                 title={voucher.username}
                 subtitle={`Password: ${voucher.password ?? voucher.username}`}
-                trailing={<Badge label={voucher.provisioning_status ?? 'pending'} tone="warning" />}
+                trailing={
+                  <View style={{ flexDirection: 'row', gap: 4 }}>
+                    <Badge
+                      label={voucher.lifecycle_label ?? voucher.lifecycle_status ?? 'Available'}
+                      tone={statusTone(voucher.lifecycle_status ?? 'available')}
+                    />
+                    <Badge
+                      label={voucher.provisioning_label ?? voucher.provisioning_status ?? 'pending'}
+                      tone={statusTone(voucher.provisioning_status)}
+                    />
+                  </View>
+                }
               />
             ))}
           </Card>

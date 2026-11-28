@@ -37,9 +37,13 @@ class LiveVoucherUsageServiceTest extends TestCase
             ->forVouchers(collect([$connected, $idle]));
 
         $this->assertSame('connected', $usage->get(1)['status']);
+        $this->assertSame('connected', $usage->get(1)['connection_status']);
+        $this->assertSame('Connected', $usage->get(1)['connection_label']);
         $this->assertSame('1h 1m 1s', $usage->get(1)['duration']);
         $this->assertSame('1.5 KB', $usage->get(1)['consumption']);
         $this->assertSame('idle', $usage->get(2)['status']);
+        $this->assertSame('disconnected', $usage->get(2)['connection_status']);
+        $this->assertSame('Disconnected', $usage->get(2)['connection_label']);
         $this->assertSame('Not connected', $usage->get(2)['duration']);
     }
 
@@ -63,6 +67,8 @@ class LiveVoucherUsageServiceTest extends TestCase
             ->forVoucher($voucher);
 
         $this->assertSame('stored', $usage['status']);
+        $this->assertSame('unknown', $usage['connection_status']);
+        $this->assertSame('Unknown', $usage['connection_label']);
         $this->assertSame('1m 5s', $usage['duration']);
         $this->assertSame('1.5 KB', $usage['consumption']);
     }

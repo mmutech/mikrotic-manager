@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\ProvisioningStatus;
+use App\Enums\VoucherConnectionStatus;
 use App\Enums\VoucherLifecycleStatus;
 use App\Jobs\ProvisionVoucherJob;
 use App\Jobs\RevokeVoucherJob;
@@ -147,7 +148,7 @@ new #[Layout('layouts::app')] #[Title('Vouchers')] class extends Component
                 ], true)
                 || ! $voucher->canBeProvisioned()
             ) {
-                $this->addError('selectedVouchers', 'Only active or pending vouchers that have not expired or been exhausted can be provisioned.');
+                $this->addError('selectedVouchers', 'Only available, active, or pending vouchers that have not expired or been exhausted can be provisioned.');
 
                 return;
             }
@@ -452,11 +453,9 @@ new #[Layout('layouts::app')] #[Title('Vouchers')] class extends Component
             </select>
             <select wire:model.live="lifecycle" class="mm-input">
                 <option value="">All statuses</option>
-                <option value="pending">Pending</option>
-                <option value="active">Active</option>
-                <option value="used">Used</option>
-                <option value="expired">Expired</option>
-                <option value="revoked">Revoked</option>
+                @foreach (VoucherLifecycleStatus::cases() as $status)
+                    <option value="{{ $status->value }}" @selected($lifecycle === $status->value)>{{ $status->label() }}</option>
+                @endforeach
             </select>
         </div>
         @if ($canProvision || $canRevoke || $canPrint)
@@ -515,9 +514,10 @@ new #[Layout('layouts::app')] #[Title('Vouchers')] class extends Component
                         <th class="mm-th">Username</th>
                         <th class="mm-th">Plan</th>
                         <th class="mm-th">Router</th>
+                        <th class="mm-th">Voucher status</th>
+                        <th class="mm-th">Connection</th>
                         <th class="mm-th">Time connected</th>
                         <th class="mm-th">Consumption</th>
-                        <th class="mm-th">Lifecycle</th>
                         <th class="mm-th">Provisioning</th>
                         <th class="mm-th">Created</th>
                         <th class="mm-th text-right">Actions</th>
@@ -552,14 +552,20 @@ new #[Layout('layouts::app')] #[Title('Vouchers')] class extends Component
                             <td class="mm-td font-mono text-sm">{{ $voucher->username }}</td>
                             <td class="mm-td">{{ $voucher->plan->name ?? '—' }}</td>
                             <td class="mm-td">{{ $voucher->router->name ?? '—' }}</td>
-                            @php($usage = $liveUsage->get($voucher->getKey(), ['duration' => '—', 'consumption' => '—']))
+                            @php
+                                $usage = $liveUsage->get($voucher->getKey(), ['status' => null, 'duration' => '—', 'consumption' => '—']);
+                                $connection = VoucherConnectionStatus::fromLiveStatus($usage['status'] ?? null);
+                            @endphp
+                            <td class="mm-td">
+                                <span class="mm-badge {{ $voucher->lifecycle_status->badgeClasses() }}">{{ $voucher->lifecycle_status->label() }}</span>
+                            </td>
+                            <td class="mm-td">
+                                <span class="mm-badge {{ $connection->badgeClasses() }}">{{ $connection->label() }}</span>
+                            </td>
                             <td class="mm-td text-xs">{{ $usage['duration'] }}</td>
                             <td class="mm-td text-xs">{{ $usage['consumption'] }}</td>
                             <td class="mm-td">
-                                <span class="text-xs">{{ $voucher->lifecycle_status->value }}</span>
-                            </td>
-                            <td class="mm-td">
-                                <span class="text-xs">{{ $voucher->provisioning_status->value }}</span>
+                                <span class="mm-badge {{ $voucher->provisioning_status->badgeClasses() }}">{{ $voucher->provisioning_status->label() }}</span>
                             </td>
                             <td class="mm-td text-xs text-slate-500">{{ $voucher->created_at->format('Y-m-d H:i') }}</td>
                             <td class="mm-td text-right">

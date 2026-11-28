@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\SubscriptionType;
+use App\Models\Router;
 use App\Models\Subscription;
 use App\Services\AuditLogger;
 use App\Services\SubscriptionPricingService;
@@ -12,6 +13,15 @@ use Livewire\Component;
 new #[Layout('layouts::app')] #[Title('Subscription')] class extends Component
 {
     public string $type = SubscriptionType::Monthly->value;
+
+    public string $routerId = '';
+
+    public function mount(): void
+    {
+        $this->routerId = (string) (Router::query()
+            ->visibleTo(auth()->user(), false)
+            ->value('public_id') ?? '');
+    }
 
     public function request(SubscriptionPricingService $pricing): void
     {
@@ -33,23 +43,40 @@ new #[Layout('layouts::app')] #[Title('Subscription')] class extends Component
 
         $validated = $this->validate([
             'type' => ['required', Rule::enum(SubscriptionType::class)],
+            'routerId' => ['required', 'string', 'max:64'],
         ]);
 
-        $type = SubscriptionType::from($validated['type']);
+        $router = Router::query()
+            ->visibleTo($user, false)
+            ->where(function ($query) use ($validated): void {
+                $query->where('public_id', $validated['routerId'])
+                    ->orWhere('id', $validated['routerId']);
+            })
+            ->firstOrFail();
 
-        Subscription::create([
+        $type = SubscriptionType::from($validated['type']);
+        $plan = $pricing->plan($type);
+
+        $pending = Subscription::create([
             'user_id' => $user->id,
+            'router_id' => $router->getKey(),
             'plan' => $type->value,
             'type' => $type,
             'status' => 'pending',
-            'amount' => $pricing->priceFor($type),
-            'currency' => $pricing->currency(),
-            'metadata' => ['requested_at' => now()->toIso8601String()],
+            'amount' => $plan['price'],
+            'currency' => $plan['currency'],
+            'metadata' => [
+                'requested_at' => now()->toIso8601String(),
+                'requested_plan' => $type->value,
+                'requested_price' => $plan['price'],
+                'router_public_id' => $router->public_id,
+            ],
         ]);
 
         app(AuditLogger::class)->record('subscription.requested', $user, actor: $user);
 
-        $this->dispatch('app-alert', title: 'Renewal request submitted', message: 'An administrator will activate your subscription request.', type: 'success');
+        session()->flash('status', 'Renewal request submitted. Complete payment to activate your subscription.');
+        $this->redirectRoute('subscription.payment', ['subscription' => $pending], navigate: true);
     }
 
     public function render(SubscriptionPricingService $pricing)
@@ -63,6 +90,8 @@ new #[Layout('layouts::app')] #[Title('Subscription')] class extends Component
             'pending' => $user->subscriptions()->where('status', 'pending')->exists(),
             'plans' => $plans = $pricing->options(),
             'currency' => $plans[0]['currency'] ?? 'NGN',
+            'selectedPlan' => collect($plans)->firstWhere('value', $this->type) ?? $plans[0] ?? null,
+            'routers' => Router::query()->visibleTo($user, false)->orderBy('name')->get(),
         ])->title('Subscription');
     }
 };
@@ -99,6 +128,16 @@ new #[Layout('layouts::app')] #[Title('Subscription')] class extends Component
                         <p class="mt-1 text-sm text-slate-600">Request a renewal to regain access to the platform.</p>
                     </div>
                     <div class="w-full max-w-xs space-y-2">
+                        <label class="mm-label" for="subscription-router">Router</label>
+                        <select id="subscription-router" wire:model="routerId" class="mm-input" @disabled($pending || $routers->isEmpty())>
+                            @forelse ($routers as $routerOption)
+                                <option value="{{ $routerOption->public_id }}">{{ $routerOption->name }}</option>
+                            @empty
+                                <option value="">No router assigned to your account</option>
+                            @endforelse
+                        </select>
+                        @error('routerId') <p class="mm-error">{{ $message }}</p> @enderror
+
                         <label class="mm-label" for="subscription-type">Plan</label>
                         <select id="subscription-type" wire:model="type" class="mm-input" @disabled($pending)>
                             @foreach ($plans as $option)
@@ -108,7 +147,16 @@ new #[Layout('layouts::app')] #[Title('Subscription')] class extends Component
                             @endforeach
                         </select>
                         @error('type') <p class="mm-error">{{ $message }}</p> @enderror
-                        <button wire:click="request" class="mm-btn-primary" @disabled($pending)>
+                        @if ($selectedPlan)
+                            <p class="text-xs text-slate-500">
+                                Selected price:
+                                <span class="font-semibold text-slate-700">
+                                    {{ $selectedPlan['currency'] }} {{ number_format($selectedPlan['price'], 2) }}
+                                </span>
+                                for {{ $selectedPlan['days'] }} days
+                            </p>
+                        @endif
+                        <button wire:click="request" class="mm-btn-primary" @disabled($pending || $routers->isEmpty())>
                             {{ $pending ? 'Request pending' : 'Request renewal' }}
                         </button>
                     </div>
@@ -124,6 +172,7 @@ new #[Layout('layouts::app')] #[Title('Subscription')] class extends Component
                 <thead class="bg-slate-50">
                     <tr>
                         <th class="mm-th">Plan</th>
+                        <th class="mm-th">Router</th>
                         <th class="mm-th">Duration</th>
                         <th class="mm-th">Price</th>
                         <th class="mm-th">Status</th>
@@ -135,6 +184,7 @@ new #[Layout('layouts::app')] #[Title('Subscription')] class extends Component
                     @forelse ($history as $row)
                         <tr>
                             <td class="mm-td">{{ $row->typeLabel() }}</td>
+                            <td class="mm-td">{{ $row->router?->name ?? '—' }}</td>
                             <td class="mm-td">{{ $row->durationDays() }} days</td>
                             <td class="mm-td">{{ $row->currency }} {{ number_format($row->amount, 2) }}</td>
                             <td class="mm-td text-xs">{{ $row->status }}</td>
@@ -142,7 +192,7 @@ new #[Layout('layouts::app')] #[Title('Subscription')] class extends Component
                             <td class="mm-td text-xs">{{ $row->expires_at?->format('Y-m-d') ?? '—' }}</td>
                         </tr>
                     @empty
-                        <tr><td colspan="6" class="mm-td text-center text-slate-500">No subscriptions yet</td></tr>
+                        <tr><td colspan="7" class="mm-td text-center text-slate-500">No subscriptions yet</td></tr>
                     @endforelse
                 </tbody>
             </table>

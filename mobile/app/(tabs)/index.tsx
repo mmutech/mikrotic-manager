@@ -5,6 +5,7 @@ import { Text, View } from 'react-native';
 import { api } from '@/src/api/endpoints';
 import { useAuth } from '@/src/auth/AuthContext';
 import { canViewReports, isSalesAgent } from '@/src/auth/permissions';
+import { NotificationBell } from '@/src/components/NotificationBell';
 import {
   Avatar,
   Badge,
@@ -19,8 +20,8 @@ import {
   SelectChips,
   StatTile,
 } from '@/src/components/ui';
-import { useResource } from '@/src/hooks/useResource';
 import { formatDate, formatMoney, statusTone } from '@/src/format';
+import { useResource } from '@/src/hooks/useResource';
 import { theme } from '@/src/theme';
 import type { VoucherStatsPeriod } from '@/src/types';
 
@@ -63,6 +64,7 @@ export default function HomeScreen() {
           title={`Hello, ${user?.name?.split(' ')[0] ?? 'there'}`}
           titleSize={18}
           subtitle={salesAgent ? 'Voucher workflow' : 'Network operations at a glance'}
+          action={<NotificationBell onPress={() => router.push('/notifications')} />}
         />
       }>
       {subscriptionLocked ? (
@@ -73,7 +75,7 @@ export default function HomeScreen() {
             Operational screens are locked until your subscription is renewed.
           </Text>
           <View style={{ height: 12 }} />
-          <Button label="Open subscription" compact onPress={() => router.push('/(tabs)/account')} />
+          <Button label="Open subscription" compact onPress={() => router.push('/subscription')} />
         </Card>
       ) : null}
 
@@ -158,7 +160,16 @@ export default function HomeScreen() {
               <StatTile label="Routers online" value={`${data.routers.online}/${data.routers.total}`} tone="success" compact />
               <StatTile label="Active vouchers" value={data.vouchers.active} compact />
               <StatTile label="Active plans" value={data.plans.active} tone="primary" compact />
-              <StatTile label="Revenue" value={data.revenue.total_amount} tone="warning" compact />
+              <StatTile
+                label="Revenue"
+                value={formatMoney(
+                  data.revenue.total_amount,
+                  data.revenue.by_currency[0]?.currency ?? 'NGN',
+                )}
+                caption={`${data.revenue.voucher_count} provisioned`}
+                tone="warning"
+                compact
+              />
             </View>
           </Section>
 

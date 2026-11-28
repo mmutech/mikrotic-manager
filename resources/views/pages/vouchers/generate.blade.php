@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\VoucherLifecycleStatus;
 use App\Models\Plan;
 use App\Models\Router;
 use App\Models\Voucher;
@@ -107,7 +108,7 @@ new #[Layout('layouts::app')] #[Title('Generate vouchers')] class extends Compon
                 'validity_seconds' => $plan->validity_seconds,
                 'validity_starts' => $plan->validity_starts,
                 'expiry_policy' => $plan->expiry_policy,
-                'lifecycle_status' => 'pending',
+                'lifecycle_status' => VoucherLifecycleStatus::Available,
                 'provisioning_status' => 'pending',
             ]);
 

@@ -413,7 +413,7 @@
 
                             <div class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" role="note">
                                 <p class="font-semibold">Check WAN and management connectivity before applying.</p>
-                                <p class="mt-1 text-xs leading-5">Adding or removing a port can interrupt access if it carries the WAN or current management connection. MMUTech cannot determine your LAN/WAN roles automatically. Only the selected additions and removals will be applied.</p>
+                                <p class="mt-1 text-xs leading-5">Adding or removing a port can interrupt access if it carries the WAN or current management connection. NetVouch cannot determine your LAN/WAN roles automatically. Only the selected additions and removals will be applied.</p>
                                 <label class="mt-3 flex items-start gap-2.5">
                                     <input type="checkbox" wire:model.live="managementImpactConfirmed" value="1" class="mt-0.5 h-4 w-4 rounded border-amber-400 text-amber-700 focus:ring-amber-600">
                                     <span class="text-xs font-medium">I have checked the selected ports and understand this may disconnect the router.</span>
@@ -521,7 +521,7 @@
                                                     <div class="flex flex-wrap items-center gap-2">
                                                         <span class="font-mono text-xs font-semibold text-slate-800">{{ $discoveryRow['title'] }}</span>
                                                         @if ($discoveryRow['managed'])
-                                                            <span class="rounded-full bg-brand-50 px-2 py-0.5 text-[10px] font-semibold text-brand-700">MMUTech managed</span>
+                                                            <span class="rounded-full bg-brand-50 px-2 py-0.5 text-[10px] font-semibold text-brand-700">NetVouch managed</span>
                                                         @endif
                                                         @if ($discoveryRow['disabled'])
                                                             <span class="rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-semibold text-red-700">Disabled</span>
@@ -609,7 +609,7 @@
                                 </button>
                             </div>
                             <textarea id="networkManagementCidrs" wire:model.live="managementCidrs" rows="2" class="mm-input" placeholder="IPv4 CIDR(s), comma or newline separated"></textarea>
-                            <p class="mm-help">Use /8 through /32 and include the MMUTech server's source network. Auto-detect resolves this server's source address as the router sees it.</p>
+                            <p class="mm-help">Use /8 through /32 and include the NetVouch server's source network. Auto-detect resolves this server's source address as the router sees it.</p>
                             @if ($managementCidrDetectionNote !== '')
                                 <p class="mm-help mt-1">{{ $managementCidrDetectionNote }}</p>
                             @endif
@@ -619,7 +619,7 @@
 
                     <div class="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950" role="note">
                         <p class="font-semibold">Review the firewall impact before applying.</p>
-                        <p class="mt-1 text-xs leading-5">The WAN must already have IPv4 addressing and a default route; MMUTech does not invent or configure upstream settings. The queued job updates MMUTech-managed entries in place, adds any missing managed rules, and keeps unrelated rules. The WAN input drop can interrupt VPNs or other services hosted on the router; existing rules may also affect policy order. Management CIDRs must include the MMUTech server's source address, or RouterOS API access may be lost. Review the report for rule-order and upstream-routing warnings.</p>
+                        <p class="mt-1 text-xs leading-5">The WAN must already have IPv4 addressing and a default route; NetVouch does not invent or configure upstream settings. The queued job updates NetVouch-managed entries in place, adds any missing managed rules, and keeps unrelated rules. The WAN input drop can interrupt VPNs or other services hosted on the router; existing rules may also affect policy order. Management CIDRs must include the NetVouch server's source address, or RouterOS API access may be lost. Review the report for rule-order and upstream-routing warnings.</p>
                         <label class="mt-3 flex items-start gap-2.5">
                             <input type="checkbox" wire:model.live="networkImpactConfirmed" value="1" class="mt-0.5 h-4 w-4 rounded border-amber-400 text-amber-700 focus:ring-amber-600">
                             <span class="text-xs font-medium">I verified the WAN, LAN, IP pool, DNS, and management networks and understand the firewall may interrupt existing services.</span>
@@ -1091,7 +1091,7 @@
 
             <div class="space-y-4 px-5 py-5 sm:px-6">
                 <p class="text-sm leading-6 text-slate-600">
-                    Click Detect private IP and select the address MMUTech uses to reach the router.
+                    Click Detect private IP and select the address NetVouch uses to reach the router.
                     Replace <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-xs">ALLOWED_MANAGEMENT_CIDRS</code> with the source CIDRs allowed to use www-ssl (include the app server and any admin network that needs WebFig),
                     <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-xs">MMUTECH_SERVER_CIDR</code> with the app server's source IP/CIDR as seen by the router,
                     and <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-xs">UNIQUE_STRONG_PASSWORD</code> with a new unique password.
@@ -1115,7 +1115,7 @@
                         @elseif (! $privateIpv4DiscoveryComplete && ! $errors->has('privateIpv4Addresses'))
                             <p class="mm-help">RouterOS is queried only when you click Detect private IP.</p>
                         @elseif (count($privateIpv4Addresses) > 1 && $certificatePrivateIp === '')
-                            <p class="mm-help">Multiple private IPs were found. Select the one MMUTech uses to reach this router.</p>
+                            <p class="mm-help">Multiple private IPs were found. Select the one NetVouch uses to reach this router.</p>
                         @endif
                     </div>
                     <!-- <button
@@ -1143,7 +1143,7 @@
                 </pre>
 
                 <p class="text-xs leading-5 text-amber-800">
-                    The certificate generated by these commands is self-signed. For production, use a certificate trusted by the MMUTech host or install the issuing CA in its trust store; keep TLS verification enabled. Use the new username and password when registering or editing this router in MMUTech.
+                    The certificate generated by these commands is self-signed. For production, use a certificate trusted by the NetVouch host or install the issuing CA in its trust store; keep TLS verification enabled. Use the new username and password when registering or editing this router in NetVouch.
                 </p>
             </div>
         </section>
@@ -1252,7 +1252,7 @@
         <section class="mm-card overflow-hidden" aria-labelledby="backup-heading">
             <div class="border-b border-slate-200 px-5 py-4 sm:px-6">
                 <h2 id="backup-heading" class="text-base font-semibold text-slate-900">Configuration backup and restore</h2>
-                <p class="mt-0.5 text-xs text-slate-500">Export a RouterOS .rsc file, restore an export, or remove MMUTech-managed configuration</p>
+                <p class="mt-0.5 text-xs text-slate-500">Export a RouterOS .rsc file, restore an export, or remove NetVouch-managed configuration</p>
             </div>
             <div class="space-y-5 px-5 py-5 sm:px-6">
                 <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -1306,8 +1306,8 @@
                 <div class="border-t border-slate-200 pt-5">
                     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <div>
-                            <p class="text-sm font-medium text-red-700">Reset MMUTech-managed configuration</p>
-                            <p class="mt-0.5 text-xs leading-5 text-slate-500">Removes MMUTech-managed identities, pools, DHCP/NAT/firewall entries, managed bridge members, and HotSpot servers/profiles. The LAN management address, management firewall rules, and voucher accounts are preserved. Unrelated RouterOS settings are left alone. LAN client connectivity may stop until the network is configured again.</p>
+                            <p class="text-sm font-medium text-red-700">Reset NetVouch-managed configuration</p>
+                            <p class="mt-0.5 text-xs leading-5 text-slate-500">Removes NetVouch-managed identities, pools, DHCP/NAT/firewall entries, managed bridge members, and HotSpot servers/profiles. The LAN management address, management firewall rules, and voucher accounts are preserved. Unrelated RouterOS settings are left alone. LAN client connectivity may stop until the network is configured again.</p>
                         </div>
                         <button
                             type="button"
@@ -1414,7 +1414,7 @@
                         @elseif ($confirmationDialog === 'hotspot_server')
                             Configure HotSpot server?
                         @elseif ($confirmationDialog === 'reset')
-                            Reset MMUTech-managed configuration?
+                            Reset NetVouch-managed configuration?
                         @elseif ($confirmationDialog === 'restore')
                             Restore configuration from .rsc?
                         @else
@@ -1429,7 +1429,7 @@
                         @elseif ($confirmationDialog === 'hotspot_server')
                             <p>Create or update the HotSpot server {{ $hotspotServerName }} on {{ $hotspotServerInterface }} using the {{ $hotspotServerPool }} address pool and the {{ $hotspotServerProfile }} profile? The server name and address pool both come from this router's identity. A matching server on that interface will be updated and read back.</p>
                         @elseif ($confirmationDialog === 'reset')
-                            <p>This removes only MMUTech-managed objects and verifies the result. The LAN management address, management firewall rules, and voucher users are preserved. Unrelated RouterOS configuration is left in place, but LAN client connectivity may stop until the network is configured again.</p>
+                            <p>This removes only NetVouch-managed objects and verifies the result. The LAN management address, management firewall rules, and voucher users are preserved. Unrelated RouterOS configuration is left in place, but LAN client connectivity may stop until the network is configured again.</p>
                             <div>
                                 <label for="reset_confirmation" class="mm-label">Type <span class="font-mono">{{ $hotspotServerName }}</span> to confirm</label>
                                 <input id="reset_confirmation" type="text" wire:model="resetConfirmation" autocomplete="off" class="mm-input mt-1" placeholder="{{ $hotspotServerName }}">

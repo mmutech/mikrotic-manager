@@ -1,5 +1,5 @@
 import { View } from 'react-native';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { api } from '@/src/api/endpoints';
 import {
@@ -23,26 +23,42 @@ import { formatDate, formatMoney, humanize, statusTone } from '@/src/format';
 export default function SubscriptionScreen() {
   const [notice, setNotice] = useState<string | null>(null);
   const [type, setType] = useState('monthly');
+  const [routerId, setRouterId] = useState('');
   const resource = useResource(() => api.subscription.mine(), []);
   const plans = useResource(() => api.subscription.plans(), []);
+  const routers = useResource(() => api.subscription.availableRouters(), []);
   const request = useAction(async () => {
-    const result = await api.subscription.requestRenewal({ type });
+    const result = await api.subscription.requestRenewal({ type, router_id: routerId });
     await resource.reload();
     return result;
   });
+
+  useEffect(() => {
+    if (!routerId && routers.data?.length) {
+      setRouterId(String(routers.data[0].public_id ?? routers.data[0].id));
+    }
+  }, [routerId, routers.data]);
 
   const data = resource.data;
   const planOptions = (plans.data ?? []).map((option) => ({
     label: `${option.label} · ${formatMoney(option.price, option.currency)} / ${option.days} days`,
     value: option.value,
   }));
+  const selectedPlan = plans.data?.find((option) => option.value === type);
+  const routerOptions = (routers.data ?? []).map((router) => ({
+    label: router.name,
+    value: String(router.public_id ?? router.id),
+  }));
+  const selectedRouter = routers.data?.find(
+    (router) => String(router.public_id ?? router.id) === routerId,
+  );
 
   async function submitRequest(): Promise<void> {
     const result = await request.run();
 
     setNotice(
       result
-        ? 'Subscription request submitted. An administrator will activate it.'
+        ? `${result.plan?.label ?? result.subscription.type_label} request for ${result.router?.name ?? selectedRouter?.name ?? 'the selected router'} submitted at ${formatMoney(result.subscription.price, result.subscription.currency)}. An administrator will activate it.`
         : 'The subscription request could not be submitted.',
     );
   }
@@ -79,6 +95,7 @@ export default function SubscriptionScreen() {
               <View style={{ height: 12 }} />
               <InfoRow label="Requires subscription" value={data.requires_subscription ? 'Yes' : 'No'} />
               <InfoRow label="Plan" value={data.active?.type_label ?? '—'} />
+              <InfoRow label="Router" value={data.active?.router?.name ?? data.active?.router_name ?? '—'} />
               <InfoRow label="Price" value={data.active ? formatMoney(data.active.price, data.active.currency) : '—'} />
               <InfoRow label="Active until" value={formatDate(data.active?.expires_at)} />
               <InfoRow
@@ -110,9 +127,25 @@ export default function SubscriptionScreen() {
                   />
                   <View style={{ height: 12 }} />
                   <SelectChips
+                    options={routerOptions}
+                    value={routerId}
+                    onChange={(value) => setRouterId(value ?? '')}
+                  />
+                  <InfoRow label="Selected router" value={selectedRouter?.name ?? '—'} />
+                  <View style={{ height: 8 }} />
+                  <SelectChips
                     options={planOptions}
                     value={type}
                     onChange={(value) => setType(value ?? 'monthly')}
+                  />
+                  <View style={{ height: 8 }} />
+                  <InfoRow
+                    label="Selected price"
+                    value={
+                      selectedPlan
+                        ? `${formatMoney(selectedPlan.price, selectedPlan.currency)} / ${selectedPlan.days} days`
+                        : '—'
+                    }
                   />
                   <View style={{ height: 12 }} />
                   <Button

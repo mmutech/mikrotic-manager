@@ -21,10 +21,10 @@
             <div class="relative mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center px-4 py-10 sm:px-6 lg:grid lg:grid-cols-2 lg:gap-16 lg:px-8">
                 <section class="hidden flex-col justify-center lg:flex">
                     <a href="{{ url('/') }}" class="inline-flex items-center gap-3">
-                        <span class="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-600 text-lg font-black text-white shadow-xl shadow-brand-600/30">MMU</span>
+                        <span class="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-600 text-lg font-black text-white shadow-xl shadow-brand-600/30">NV</span>
                         <span>
                             <span class="block text-xl font-bold tracking-tight text-white">{{ config('app.name') }}</span>
-                            <span class="block text-xs font-medium uppercase tracking-[0.2em] text-slate-400">{{ config('mmutech.brand.product') }}</span>
+                            <span class="block text-xs font-medium uppercase tracking-[0.2em] text-slate-400">{{ config('mmutech.brand.tagline') }}</span>
                         </span>
                     </a>
 
@@ -53,7 +53,7 @@
 
                 <section class="w-full lg:max-w-md lg:justify-self-end">
                     <div class="mb-6 flex items-center gap-3 lg:hidden">
-                        <span class="flex h-11 w-11 items-center justify-center rounded-2xl bg-brand-600 text-base font-black text-white">MM</span>
+                        <span class="flex h-11 w-11 items-center justify-center rounded-2xl bg-brand-600 text-base font-black text-white">NV</span>
                         <span class="text-lg font-bold text-white">{{ config('app.name') }}</span>
                     </div>
 

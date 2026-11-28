@@ -3,9 +3,13 @@
 namespace App\Services;
 
 use App\Enums\SubscriptionType;
+use App\Jobs\SendPushNotificationJob;
+use App\Models\Router;
 use App\Models\Subscription;
+use App\Models\Transaction;
 use App\Models\User;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 class SubscriptionService
 {
@@ -19,6 +23,7 @@ class SubscriptionService
         SubscriptionType $type = SubscriptionType::Monthly,
         ?float $amount = null,
         ?string $currency = null,
+        ?Router $router = null,
     ): Subscription {
         $actor = auth()->user();
 
@@ -30,15 +35,22 @@ class SubscriptionService
         $amount ??= $this->pricing->priceFor($type);
         $currency = strtoupper($currency ?? $this->pricing->currency());
 
-        $current = $user->activeSubscription();
+        $current = $user->activeSubscription($router);
         $startsAt = $current?->expires_at?->isFuture() ? $current->expires_at->copy() : Carbon::now();
 
+        // Only replace subscriptions covering the same router. Activating one
+        // router must not silently expire a different router's subscription.
         $user->subscriptions()
             ->where('status', 'active')
+            ->when($router !== null, fn ($query) => $query->where(function ($query) use ($router): void {
+                $query->whereNull('router_id')
+                    ->orWhere('router_id', $router->getKey());
+            }))
             ->update(['status' => 'expired']);
 
         $subscription = Subscription::create([
             'user_id' => $user->id,
+            'router_id' => $router?->getKey(),
             'plan' => $type->value,
             'type' => $type,
             'status' => 'active',
@@ -46,16 +58,100 @@ class SubscriptionService
             'expires_at' => $startsAt->copy()->addDays($days),
             'amount' => $amount,
             'currency' => $currency,
-            'metadata' => ['activated_by' => $actor->id],
+            'metadata' => [
+                'activated_by' => $actor->id,
+                'router_public_id' => $router?->public_id,
+            ],
         ]);
 
+        // Approve only requests covering the same router. A separate router's
+        // pending request must stay pending until it is approved on its own.
         $user->subscriptions()
             ->where('status', 'pending')
+            ->when($router !== null, fn ($query) => $query->where(function ($query) use ($router): void {
+                $query->whereNull('router_id')
+                    ->orWhere('router_id', $router->getKey());
+            }))
             ->update(['status' => 'approved']);
 
         $this->audit->record('subscription.activated', $subscription, after: $subscription->toArray(), actor: $actor);
 
+        $routerLabel = $router?->name;
+
+        SendPushNotificationJob::dispatch(
+            [$user->getKey()],
+            'Subscription active',
+            "Your {$type->label()} subscription".($routerLabel ? " for {$routerLabel}" : '')." is active until {$subscription->expires_at->toDateString()}.",
+            ['screen' => 'subscription', 'kind' => 'subscription_activated'],
+        );
+
         return $subscription;
+    }
+
+    /**
+     * Activate a subscription request that was paid for through Paystack.
+     * This is idempotent so callbacks and webhooks can both settle safely.
+     */
+    public function activatePaid(Subscription $subscription, ?Transaction $transaction = null): Subscription
+    {
+        if ($subscription->status !== 'pending') {
+            return $subscription;
+        }
+
+        return DB::transaction(function () use ($subscription, $transaction): Subscription {
+            $pending = Subscription::query()
+                ->whereKey($subscription->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($pending->status !== 'pending') {
+                return $pending;
+            }
+
+            $user = $pending->user;
+            $router = $pending->router;
+            $current = $user->activeSubscription($router);
+            $startsAt = $current?->expires_at?->isFuture() ? $current->expires_at->copy() : Carbon::now();
+
+            $user->subscriptions()
+                ->where('status', 'active')
+                ->when($router !== null, fn ($query) => $query->where(function ($query) use ($router): void {
+                    $query->whereNull('router_id')
+                        ->orWhere('router_id', $router->getKey());
+                }))
+                ->update(['status' => 'expired']);
+
+            $metadata = $pending->metadata ?? [];
+            $metadata['activated_by_payment'] = true;
+            $metadata['paid_at'] = Carbon::now()->toIso8601String();
+
+            if ($transaction !== null) {
+                $metadata['payment_reference'] = $transaction->reference;
+                $metadata['payment_provider'] = $transaction->provider;
+            }
+
+            $pending->update([
+                'status' => 'active',
+                'starts_at' => $startsAt,
+                'expires_at' => $startsAt->copy()->addDays($pending->type->days()),
+                'metadata' => $metadata,
+            ]);
+
+            $this->audit->record('subscription.activated', $pending, after: $pending->toArray(), actor: $user, metadata: [
+                'payment_reference' => $transaction?->reference,
+            ]);
+
+            $routerLabel = $router?->name;
+
+            SendPushNotificationJob::dispatch(
+                [$user->getKey()],
+                'Subscription active',
+                "Your {$pending->type->label()} subscription".($routerLabel ? " for {$routerLabel}" : '')." is active until {$pending->expires_at->toDateString()}.",
+                ['screen' => 'subscription', 'kind' => 'subscription_activated'],
+            );
+
+            return $pending;
+        });
     }
 
     public function deactivate(User $user): int
@@ -70,12 +166,19 @@ class SubscriptionService
 
         if ($count > 0) {
             $this->audit->record('subscription.deactivated', $user, metadata: ['count' => $count], actor: $actor);
+
+            SendPushNotificationJob::dispatch(
+                [$user->getKey()],
+                'Subscription ended',
+                'Your subscription is no longer active. Request a renewal to continue.',
+                ['screen' => 'subscription', 'kind' => 'subscription_deactivated'],
+            );
         }
 
         return $count;
     }
 
-    public function reject(User $user): int
+    public function reject(User $user, ?Router $router = null): int
     {
         $actor = auth()->user();
 
@@ -83,10 +186,34 @@ class SubscriptionService
             throw new \RuntimeException('Only super administrators can reject subscriptions.');
         }
 
-        $count = $user->subscriptions()->where('status', 'pending')->update(['status' => 'rejected']);
+        // Rejecting a request for one router must not reject a different
+        // router's pending request. A null router keeps the legacy behaviour
+        // of rejecting every pending request for the user.
+        $query = $user->subscriptions()->where('status', 'pending');
+
+        if ($router !== null) {
+            $query->where(function ($query) use ($router): void {
+                $query->whereNull('router_id')
+                    ->orWhere('router_id', $router->getKey());
+            });
+        }
+
+        $count = $query->update(['status' => 'rejected']);
 
         if ($count > 0) {
-            $this->audit->record('subscription.rejected', $user, metadata: ['count' => $count], actor: $actor);
+            $routerLabel = $router?->name;
+
+            $this->audit->record('subscription.rejected', $user, metadata: [
+                'count' => $count,
+                'router_id' => $router?->getKey(),
+            ], actor: $actor);
+
+            SendPushNotificationJob::dispatch(
+                [$user->getKey()],
+                'Subscription request update',
+                'Your subscription renewal request'.($routerLabel ? " for {$routerLabel}" : '').' was not approved. You can submit a new request.',
+                ['screen' => 'subscription', 'kind' => 'subscription_rejected'],
+            );
         }
 
         return $count;

@@ -1,6 +1,6 @@
 # Process Flows and Test Cases
 
-This document describes the core flows currently implemented in MMUTech and a focused regression-test set for them. The diagrams reflect the code paths in this repository; they do not imply that missing integrations are already available.
+This document describes the core flows currently implemented in NetVouch and a focused regression-test set for them. The diagrams reflect the code paths in this repository; they do not imply that missing integrations are already available.
 
 ## 1. Authentication and access
 
@@ -102,31 +102,35 @@ flowchart TD
     L -->|Other gateway result| O[Mark transaction failed]
 ```
 
-The payment path is implemented as services and callback/webhook endpoints. No customer-facing checkout action or automatic voucher fulfillment was found in the current UI. The webhook skips signature validation if either the configured secret or signature header is missing; production configuration should require and validate both. Callback verification errors are logged but not rethrown; if a matching purchase exists, the callback still displays “Payment verified.” This is a success-looking response even when verification failed.
+The payment path is implemented as services and callback/webhook endpoints. Subscription renewals now have a customer-facing Paystack checkout; customer purchases still have no checkout action or automatic voucher fulfillment in the UI. The webhook requires a configured secret and validates the Paystack signature. Callback verification errors are logged but not rethrown; if no matching transaction is found, the callback can still display a generic processed message.
 
 ## 5. Subscription renewal and administration
 
 ```mermaid
 flowchart TD
     P[Super-admin sets monthly and yearly prices] --> A[Subscriber opens subscription page]
-    A --> B[Choose monthly or yearly plan; submit renewal request]
-    B --> C[Create pending request with type and configured price snapshot]
-    C --> D[Super-admin reviews request]
-    D --> E{Approve / activate?}
-    E -->|No| F[Request remains pending or is handled by admin]
-    E -->|Yes| G[Activate using requested type and current configured price]
-    G --> H{Existing active subscription expires in future?}
-    H -->|Yes| I[Start new term at current expiry]
-    H -->|No| J[Start new term now]
-    I --> K[Expire prior active rows; approve pending requests; audit]
-    J --> K
-    K --> L[Active subscription grants access to gated operations]
-    L --> M{Super-admin deactivates?}
-    M -->|Yes| N[Expire active subscription and audit]
-    M -->|No| O[Access remains until expiry]
+    A --> B[Choose router and monthly or yearly plan; submit renewal request]
+    B --> C[Create pending request with server-selected price snapshot]
+    C --> D[Redirect to subscription payment screen]
+    D --> E[Initialize Paystack checkout]
+    E --> F{Payment verified by callback or webhook?}
+    F -->|No| G[Request stays pending; subscriber can retry checkout]
+    F -->|Yes| H[Activate paid request automatically]
+    C --> I[Super-admin may still activate or reject non-paid requests]
+    I -->|Activate| H
+    I -->|Reject| J[Request marked rejected]
+    H --> K{Existing active subscription expires in future?}
+    K -->|Yes| L[Start new term at current expiry]
+    K -->|No| M[Start new term now]
+    L --> N[Expire prior active rows; audit; notify]
+    M --> N
+    N --> O[Active subscription grants access to gated operations]
+    O --> Q{Super-admin deactivates?}
+    Q -->|Yes| R[Expire active subscription and audit]
+    Q -->|No| S[Access remains until expiry]
 ```
 
-Renewal requests are not payment-backed. The subscription plan is its type: `monthly` (30 days) or `yearly` (365 days). Existing rows default to `monthly`, and the legacy `plan` column mirrors the type. A super-admin sets the price for each type; requests snapshot the price shown to the subscriber, while approval/activation uses the current configured price. Activation extends from a still-future expiry and ensures only the new record remains active.
+Web renewal requests are payment-backed: submitting a request redirects to a Paystack checkout, and a verified payment activates the request automatically. Super-admins can still activate or reject requests manually. The subscription plan is its type: `monthly` (30 days) or `yearly` (365 days). Existing rows default to `monthly`, and the legacy `plan` column mirrors the type. A super-admin sets the price for each type; web requests snapshot that server-selected price and payment uses the same amount. Activation extends from a still-future expiry and ensures only the new record for that router remains active.
 
 ## Regression test cases
 
@@ -191,7 +195,17 @@ Use isolated database fixtures and fake queues/HTTP/router gateways where applic
 | SUB-06 | As a super-admin, deactivate a user with an active subscription. | Active rows expire, access is gated again, and deactivation is audited; no-active-subscription case returns zero without a false state change. | Existing: `SubscriptionServiceTest` covers the active case |
 | SUB-07 | Approve a pending `yearly` request with no override payload. | The activated subscription is `yearly`, uses a 365-day term, snapshots the current yearly price, and reports `duration_days` as 365. | Existing: `MobileApiTest` |
 | SUB-08 | As a super-admin, update monthly/yearly prices via web or API, then request and activate each type. | Prices persist in `settings`, are returned by `/subscription/plans`, and are applied to new requests and activations. | Existing: `SubscriptionPricingServiceTest`, `MobileApiTest` |
+| SUB-09 | As a subscriber, request a renewal for router A, have it approved, then open the router list. | The request stores `router_id`; approval activates that router only; router A becomes reachable while router B stays forbidden until its own subscription is approved. | Existing: `MobileApiTest` router-scoped approval test |
+| SUB-10 | Activate router A while router B has an active subscription and a separate pending request. | Router B remains active; only pending requests covering router A are approved. | Existing: `SubscriptionServiceTest` |
+| SUB-11 | As a subscriber, request a renewal on the web, complete Paystack checkout, and return through the callback or webhook. | The request redirects to the private payment screen; verification creates a linked transaction and activates the request automatically. | Existing: `SubscriptionPaymentFlowTest` |
+
+### Notifications
+
+| ID | Scenario and steps | Expected result | Coverage |
+|---|---|---|---|
+| NOT-01 | Register an Expo push token, trigger a subscription/voucher/router event, then disable alerts in Account. | Queued job creates in-app history and sends Expo push while enabled; disabling clears the device token and stops future history and pushes for that account. | Existing: `MobileApiTest` push/history tests |
+| NOT-02 | Open the web notification bell and account settings. | The bell shows unread count and opens `/notifications`; history supports filters and mark-read; the account toggle persists `notifications_enabled`. | Recommended browser verification |
 
 ## Current coverage snapshot
 
-The repository already has focused tests for authentication access, router visibility, plan/router scoping, voucher permissions, router-job state, and subscription gating/service behavior. Payment initialization/verification/webhooks and actual voucher router operations need dedicated regression tests. Run the existing suite with `php artisan test`; run a focused test file with `php artisan test --compact <path-to-test>`.
+The repository already has focused tests for authentication access, router visibility, plan/router scoping, voucher permissions, router-job state, subscription gating/service behavior, and subscription payment initialization/verification/webhooks. Actual router operations still need hardware-level regression testing. Run the existing suite with `php artisan test`; run a focused test file with `php artisan test --compact <path-to-test>`.

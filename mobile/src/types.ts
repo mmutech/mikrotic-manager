@@ -10,6 +10,7 @@ export interface User {
   roles: string[];
   permissions: string[];
   requires_subscription: boolean;
+  notifications_enabled?: boolean;
   has_active_subscription: boolean;
   active_subscription: Subscription | null;
   must_change_password?: boolean;
@@ -21,6 +22,8 @@ export interface Subscription {
   id: Identifier;
   user_id: Identifier;
   router_id?: Identifier | null;
+  router?: { id: Identifier; public_id?: string | null; name: string } | null;
+  router_name?: string | null;
   plan: string;
   type: string;
   type_label: string;
@@ -149,6 +152,8 @@ export interface Plan {
 
 export interface LiveUsage {
   status: string;
+  connection_status?: string | null;
+  connection_label?: string | null;
   connected_time: string | null;
   consumption: string | null;
 }
@@ -167,6 +172,8 @@ export interface Voucher {
   lifecycle_label?: string | null;
   provisioning_status?: string | null;
   provisioning_label?: string | null;
+  connection_status?: string | null;
+  connection_label?: string | null;
   data_allowance_bytes?: number | null;
   used_bytes?: number | null;
   remaining_bytes?: number | null;
@@ -210,7 +217,10 @@ export interface VoucherStats {
   total: number;
   by_lifecycle: Record<string, number>;
   active: number;
+  available?: number;
   pending: number;
+  exhausted?: number;
+  expired?: number;
   revoked: number;
   provisioned: number;
   provisioning_failed: number;
@@ -228,7 +238,7 @@ export interface Overview {
   customers: { total: number };
   purchases: { total: number; fulfilled: number };
   transactions: { total: number; paid: number };
-  revenue: RevenueReport;
+  revenue: VoucherRevenue;
   routers: RouterSummary;
   subscriptions: {
     total: number;
@@ -250,18 +260,13 @@ export interface RouterSummary {
   recent_checks?: RouterHealthCheck[];
 }
 
-export interface RevenueReport {
-  total_amount: number;
-  transaction_count: number;
-  by_currency: Array<{ currency: string; transactions: number; amount: number }>;
+export interface RevenueReport extends VoucherRevenue {
   monthly: Array<{
     period: string;
-    transactions: number;
+    vouchers: number;
     amount: number;
     currencies: string[];
   }>;
-  by_router: Array<{ router_id: Identifier; router_name: string | null; amount: number }>;
-  by_plan: Array<{ plan_id: Identifier; plan_name: string | null; amount: number }>;
 }
 
 export interface SubscriptionReport {
@@ -304,6 +309,19 @@ export interface ListResult<T> {
   items: T[];
   meta: PaginationMeta;
   links?: Record<string, unknown>;
+}
+
+export interface AppNotification {
+  id: string;
+  type: string;
+  title: string | null;
+  body: string | null;
+  kind: string;
+  screen: string | null;
+  data: Record<string, unknown>;
+  read_at: string | null;
+  is_read: boolean;
+  created_at: string | null;
 }
 
 export interface LoginResponse {

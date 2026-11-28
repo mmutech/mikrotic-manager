@@ -115,14 +115,20 @@ new #[Layout('layouts::app')] #[Title('Manage subscriptions')] class extends Com
             </thead>
             <tbody class="divide-y divide-slate-100 bg-white">
                 @forelse ($users as $user)
-                    @php($active = $user->activeSubscription())
+                    @php
+                        $active = $user->activeSubscription();
+                        $pending = $user->subscriptions()->where('status', 'pending')->latest()->first();
+                    @endphp
                     <tr>
                         <td class="mm-td font-semibold text-slate-900">{{ $user->name }}</td>
                         <td class="mm-td">{{ $user->email }}</td>
-                        <td class="mm-td text-xs">
+                        <td class="mm-td text-xs space-y-1">
                             @if ($active)
-                                <span class="mm-badge bg-emerald-50 text-emerald-700 ring-emerald-600/20">{{ $active->typeLabel() }} · Active until {{ $active->expires_at->format('Y-m-d') }}</span>
-                            @else
+                                <span class="mm-badge bg-emerald-50 text-emerald-700 ring-emerald-600/20">{{ $active->typeLabel() }} · {{ $active->router?->name ?? 'No router' }} · Active until {{ $active->expires_at->format('Y-m-d') }}</span>
+                            @endif
+                            @if ($pending)
+                                <span class="mm-badge bg-amber-50 text-amber-800 ring-amber-600/20">Pending · {{ $pending->typeLabel() }} · {{ $pending->router?->name ?? 'No router' }}</span>
+                            @elseif (! $active)
                                 <span class="mm-badge bg-red-50 text-red-700 ring-red-600/20">Expired</span>
                             @endif
                         </td>

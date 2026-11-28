@@ -16,6 +16,12 @@ class SubscriptionResource extends JsonResource
             'id' => $this->id,
             'user_id' => $this->user_id,
             'router_id' => $this->router_id,
+            'router' => $this->when($this->router_id !== null, fn () => [
+                'id' => $this->router_id,
+                'public_id' => $this->router?->public_id,
+                'name' => $this->router?->name,
+            ]),
+            'router_name' => $this->router?->name,
             'plan' => $this->type->value,
             'type' => $this->type->value,
             'type_label' => $this->typeLabel(),

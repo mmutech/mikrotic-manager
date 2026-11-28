@@ -19,7 +19,7 @@ import {
 } from '@/src/components/ui';
 import { useAction } from '@/src/hooks/useAction';
 import { useResource } from '@/src/hooks/useResource';
-import { formatBytes, formatDate, formatDuration, statusTone } from '@/src/format';
+import { connectionLabel, formatBytes, formatDate, formatDuration, statusTone } from '@/src/format';
 import { printVouchers } from '@/src/print/vouchers';
 
 export default function VoucherDetailScreen() {
@@ -28,6 +28,10 @@ export default function VoucherDetailScreen() {
   const id = String(params.id ?? '');
   const resource = useResource(() => api.vouchers.show(id), [id]);
   const voucher = resource.data;
+  const connectionStatus =
+    voucher?.connection_status ?? voucher?.live_usage?.connection_status ?? voucher?.live_usage?.status ?? 'unknown';
+  const connectionText =
+    voucher?.connection_label ?? voucher?.live_usage?.connection_label ?? connectionLabel(connectionStatus);
   const [notes, setNotes] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmRevokeOpen, setConfirmRevokeOpen] = useState(false);
@@ -94,6 +98,7 @@ export default function VoucherDetailScreen() {
           <Card>
             <View style={{ flexDirection: 'row', gap: 8 }}>
               <Badge label={voucher.lifecycle_label ?? voucher.lifecycle_status ?? 'unknown'} tone={statusTone(voucher.lifecycle_status)} />
+              <Badge label={connectionText} tone={statusTone(connectionStatus)} />
               <Badge label={voucher.provisioning_label ?? voucher.provisioning_status ?? 'unknown'} tone={statusTone(voucher.provisioning_status)} />
             </View>
             <View style={{ height: 12 }} />
@@ -114,9 +119,9 @@ export default function VoucherDetailScreen() {
 
           <Section title="Live RouterOS usage">
             <Card>
+              <InfoRow label="Connection status" value={connectionText} />
               <InfoRow label="Connected time" value={voucher.connected_time ?? voucher.live_usage?.connected_time ?? '—'} />
               <InfoRow label="Consumption" value={voucher.consumption ?? voucher.live_usage?.consumption ?? '—'} />
-              <InfoRow label="Read status" value={voucher.live_usage?.status ?? 'unavailable'} />
             </Card>
           </Section>
 

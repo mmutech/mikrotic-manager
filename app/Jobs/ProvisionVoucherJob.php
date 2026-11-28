@@ -37,6 +37,15 @@ class ProvisionVoucherJob implements ShouldQueue
             auth()->setUser($actor);
         }
         $service->provision($voucher);
+
+        if ($actor) {
+            SendPushNotificationJob::dispatch(
+                [$actor->getKey()],
+                'Voucher provisioned',
+                "Voucher {$voucher->username} has been provisioned.",
+                ['screen' => 'vouchers', 'kind' => 'voucher_provisioned', 'voucher_id' => $voucher->public_id],
+            );
+        }
     }
 
     public function failed(?Throwable $exception): void
@@ -50,6 +59,17 @@ class ProvisionVoucherJob implements ShouldQueue
                 'provisioning_status' => ProvisioningStatus::Failed,
                 'provisioning_error' => $exception?->getMessage() ?: 'Voucher provisioning failed after all attempts.',
             ]);
+        }
+
+        if ($actor = $this->actorId ? User::find($this->actorId) : null) {
+            $label = $voucher?->username ?: 'Voucher';
+
+            SendPushNotificationJob::dispatch(
+                [$actor->getKey()],
+                'Voucher provisioning failed',
+                "Voucher {$label} could not be provisioned. Open vouchers to review the error.",
+                ['screen' => 'vouchers', 'kind' => 'voucher_provision_failed'],
+            );
         }
     }
 }

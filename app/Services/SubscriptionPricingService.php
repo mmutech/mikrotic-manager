@@ -22,20 +22,30 @@ class SubscriptionPricingService
     }
 
     /**
+     * Resolve a single plan with its current price and currency. This is the
+     * single source of truth used when a subscription is requested, approved,
+     * or displayed in a plan picker.
+     *
+     * @return array{value: string, label: string, days: int, price: float, currency: string}
+     */
+    public function plan(SubscriptionType $type): array
+    {
+        return [
+            'value' => $type->value,
+            'label' => $type->label(),
+            'days' => $type->days(),
+            'price' => $this->priceFor($type),
+            'currency' => $this->currency(),
+        ];
+    }
+
+    /**
      * @return array<int, array{value: string, label: string, days: int, price: float, currency: string}>
      */
     public function options(): array
     {
-        $currency = $this->currency();
-
         return array_map(
-            fn (SubscriptionType $type): array => [
-                'value' => $type->value,
-                'label' => $type->label(),
-                'days' => $type->days(),
-                'price' => $this->priceFor($type),
-                'currency' => $currency,
-            ],
+            fn (SubscriptionType $type): array => $this->plan($type),
             SubscriptionType::cases(),
         );
     }

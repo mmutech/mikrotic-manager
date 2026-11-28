@@ -2,13 +2,14 @@
 
 return [
     'brand' => [
-        'name' => 'MMUTech',
+        'name' => 'NetVouch',
         'product' => 'Router & Data Bundle Management',
+        'tagline' => 'Smart Network. Seamless Access.',
         'support_email' => env('MMUTECH_SUPPORT_EMAIL', 'support@mmutech.local'),
     ],
 
     'seed' => [
-        'admin_name' => env('MMUTECH_ADMIN_NAME', 'MMUTech Administrator'),
+        'admin_name' => env('MMUTECH_ADMIN_NAME', 'NetVouch Administrator'),
         'admin_email' => env('MMUTECH_ADMIN_EMAIL', 'admin@mmutech.local'),
         'admin_password' => env('MMUTECH_ADMIN_PASSWORD'),
 
@@ -26,8 +27,8 @@ return [
     'subscription' => [
         'currency' => env('MMUTECH_SUBSCRIPTION_CURRENCY', 'NGN'),
         'prices' => [
-            'monthly' => env('MMUTECH_SUBSCRIPTION_MONTHLY_PRICE', 0),
-            'yearly' => env('MMUTECH_SUBSCRIPTION_YEARLY_PRICE', 0),
+            'monthly' => env('MMUTECH_SUBSCRIPTION_MONTHLY_PRICE', 1500),
+            'yearly' => env('MMUTECH_SUBSCRIPTION_YEARLY_PRICE', 15000),
         ],
     ],
 ];

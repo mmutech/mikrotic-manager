@@ -1,7 +1,9 @@
 <?php
 
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\PlanController;
+use App\Http\Controllers\Api\PushTokenController;
 use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\RouterController;
 use App\Http\Controllers\Api\SubscriptionController;
@@ -29,9 +31,25 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
         Route::delete('/me', [AuthController::class, 'deactivateMe'])->name('me.deactivate');
         Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 
+        // Kept outside the subscribed group so subscription decisions can still
+        // reach an administrator whose subscription has expired.
+        Route::prefix('push-tokens')->name('push-tokens.')->group(function (): void {
+            Route::post('/', [PushTokenController::class, 'store'])->name('store');
+            Route::delete('/', [PushTokenController::class, 'destroy'])->name('destroy');
+        });
+
+        Route::prefix('notifications')->name('notifications.')->group(function (): void {
+            Route::get('/', [NotificationController::class, 'index'])->name('index');
+            Route::get('/unread-count', [NotificationController::class, 'unreadCount'])->name('unread-count');
+            Route::put('/preferences', [NotificationController::class, 'updatePreferences'])->name('preferences.update');
+            Route::post('/read-all', [NotificationController::class, 'markAllRead'])->name('read-all');
+            Route::post('/{notification}/read', [NotificationController::class, 'markRead'])->name('read');
+        });
+
         Route::prefix('subscription')->name('subscription.')->group(function (): void {
             Route::get('/', [SubscriptionController::class, 'mine'])->name('mine');
             Route::get('/plans', [SubscriptionController::class, 'plans'])->name('plans');
+            Route::get('/routers', [SubscriptionController::class, 'availableRouters'])->name('routers');
             Route::post('/request', [SubscriptionController::class, 'requestRenewal'])->name('request');
         });
 

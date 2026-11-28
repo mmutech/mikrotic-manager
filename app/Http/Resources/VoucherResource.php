@@ -28,6 +28,8 @@ class VoucherResource extends JsonResource
             'lifecycle_label' => $this->lifecycle_status?->label(),
             'provisioning_status' => $this->provisioning_status?->value,
             'provisioning_label' => $this->provisioning_status?->label(),
+            'connection_status' => $this->live_usage['connection_status'] ?? null,
+            'connection_label' => $this->live_usage['connection_label'] ?? null,
             'data_allowance_bytes' => $this->data_allowance_bytes,
             'used_bytes' => $this->used_bytes,
             'remaining_bytes' => $this->remainingBytes(),
@@ -57,6 +59,8 @@ class VoucherResource extends JsonResource
                 $this->live_usage !== null,
                 fn () => [
                     'status' => $this->live_usage['status'],
+                    'connection_status' => $this->live_usage['connection_status'] ?? null,
+                    'connection_label' => $this->live_usage['connection_label'] ?? null,
                     'connected_time' => $this->live_usage['duration'],
                     'consumption' => $this->live_usage['consumption'],
                 ],

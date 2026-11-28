@@ -2,7 +2,7 @@
 
 ## Current Feature Gaps
 - **Customer Portal**: The `customer` role/permission exists, but there is no separate self-service portal UI. Customer records are managed by staff.
-- **Notifications**: The notifications table exists, but no email/SMS delivery pipeline is implemented. Renewals and payment events are not pushed to users.
+- **Notifications**: Mobile push notifications are implemented through Expo (subscription decisions, voucher job results, and router status changes). Email/SMS delivery is still not implemented, and the `notifications` table remains unused for those channels.
 - **Refunds**: `transactions.refund` permission exists; no refund workflow is implemented. Refunds must be handled directly in Paystack.
 - **Paystack Recurrence**: Subscriptions are activated manually by a super-admin. There is no Paystack plan/subscription auto-renewal or card mandate.
 - **Reports Export**: Reports render on-screen with scoped metrics; CSV/PDF export is not implemented.

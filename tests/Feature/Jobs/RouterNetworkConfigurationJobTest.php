@@ -50,8 +50,9 @@ class RouterNetworkConfigurationJobTest extends TestCase
 
         $routerJob->refresh();
         $this->assertSame('succeeded', $routerJob->status->value);
-        $this->assertSame($this->configuration(), $routerJob->payload['configuration']);
-        $this->assertSame($report, $routerJob->payload['verification']);
+        // MySQL's JSON column normalises object key order, so compare by value.
+        $this->assertEquals($this->configuration(), $routerJob->payload['configuration']);
+        $this->assertEquals($report, $routerJob->payload['verification']);
         $this->assertNotEmpty($routerJob->payload['verification_at']);
     }
 
@@ -78,7 +79,7 @@ class RouterNetworkConfigurationJobTest extends TestCase
 
         $routerJob->refresh();
         $this->assertSame('failed', $routerJob->status->value);
-        $this->assertSame($report, $routerJob->payload['verification']);
+        $this->assertEquals($report, $routerJob->payload['verification']);
         $this->assertSame('configuration_verification', $routerJob->error_category);
     }
 
@@ -120,7 +121,7 @@ class RouterNetworkConfigurationJobTest extends TestCase
 
         $routerJob->refresh();
         $this->assertSame('succeeded', $routerJob->status->value);
-        $this->assertSame($report, $routerJob->payload['verification']);
+        $this->assertEquals($report, $routerJob->payload['verification']);
     }
 
     /** @return array<string, mixed> */

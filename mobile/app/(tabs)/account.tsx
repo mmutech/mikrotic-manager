@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
-import { View } from 'react-native';
-import { useState } from 'react';
+import { Alert, View } from 'react-native';
+import { useEffect, useState } from 'react';
 
 import { api } from '@/src/api/endpoints';
 import { useAuth } from '@/src/auth/AuthContext';
@@ -17,17 +17,42 @@ import {
   PageHeader,
   Screen,
   Section,
+  SwitchRow,
 } from '@/src/components/ui';
 import { useAction } from '@/src/hooks/useAction';
 import { useResource } from '@/src/hooks/useResource';
 import { formatDate, statusTone } from '@/src/format';
+import {
+  isPushEnabled,
+  isPushSupported,
+  setPushNotificationsEnabled,
+} from '@/src/notifications/pushNotifications';
+import {
+  appUpdatesEnabled,
+  checkForAppUpdate,
+  reloadForAppUpdate,
+} from '@/src/updates/appUpdates';
 
 export default function AccountScreen() {
   const router = useRouter();
-  const { user, logout, deactivateAccount } = useAuth();
+  const { user, logout, deactivateAccount, refresh } = useAuth();
   const isAdmin = canApproveSubscriptions(user);
   const [confirmation, setConfirmation] = useState<'logout' | 'deactivate' | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [notificationsEnabled, setNotificationsEnabled] = useState(false);
+  const [savingNotifications, setSavingNotifications] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+
+    void isPushEnabled().then((enabled) => {
+      if (active) setNotificationsEnabled(enabled && user?.notifications_enabled !== false);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [user?.id, user?.notifications_enabled]);
 
   const subscription = useResource(() => api.subscription.mine(), []);
   const admins = useResource(
@@ -37,6 +62,51 @@ export default function AccountScreen() {
 
   const signOut = useAction(logout);
   const deactivateAccountAction = useAction(deactivateAccount);
+  const updateCheck = useAction(checkForAppUpdate);
+
+  async function runUpdateCheck(): Promise<void> {
+    const result = await updateCheck.run();
+
+    if (result === null) {
+      setNotice('The update check could not be completed.');
+      return;
+    }
+
+    if (result === 'downloaded') {
+      Alert.alert('Update ready', 'Restart the app to apply the latest version.', [
+        { text: 'Later' },
+        { text: 'Restart', onPress: () => void reloadForAppUpdate() },
+      ]);
+      return;
+    }
+
+    if (result === 'current') {
+      setNotice('You are on the latest version.');
+      return;
+    }
+
+    setNotice('Updates are not enabled in this build. Rebuild once with EAS Updates configured.');
+  }
+
+  async function handleNotificationToggle(value: boolean): Promise<void> {
+    if (savingNotifications) return;
+
+    setSavingNotifications(true);
+
+    try {
+      const enabled = await setPushNotificationsEnabled(value);
+      setNotificationsEnabled(enabled);
+      await refresh().catch(() => undefined);
+
+      if (enabled === value) {
+        setNotice(value ? 'Push notifications enabled.' : 'Push notifications turned off.');
+      } else {
+        setNotice('Allow notifications in your device settings, then try again.');
+      }
+    } finally {
+      setSavingNotifications(false);
+    }
+  }
 
   async function runConfirmed(): Promise<void> {
     if (!confirmation) return;
@@ -93,6 +163,41 @@ export default function AccountScreen() {
         </Card>
       </Section>
 
+      <Section title="Notifications">
+        <Card>
+          {isPushSupported() ? (
+            <SwitchRow
+              label="Push notifications"
+              description="Subscription, voucher, and router alerts"
+              value={notificationsEnabled}
+              onValueChange={(value) => void handleNotificationToggle(value)}
+            />
+          ) : (
+            <InfoRow label="Push notifications" value="Not available on this platform" />
+          )}
+          <ListRow
+            title="Notification history"
+            subtitle="Review alerts and unread items"
+            onPress={() => router.push('/notifications')}
+          />
+        </Card>
+      </Section>
+
+      <Section title="App updates">
+        <Card>
+          <ListRow
+            title="Check for updates"
+            subtitle={
+              appUpdatesEnabled()
+                ? 'New versions also download automatically on launch'
+                : 'Rebuild once with EAS Updates configured'
+            }
+            onPress={() => void runUpdateCheck()}
+          />
+          {updateCheck.error ? <ErrorState message={updateCheck.error.message} /> : null}
+        </Card>
+      </Section>
+
       <Section title="Subscription">
         <Card>
           {subscription.loading && !subscription.data ? <LoadingState /> : null}
@@ -113,15 +218,6 @@ export default function AccountScreen() {
               <InfoRow label="Requires subscription" value={subscription.data.requires_subscription ? 'Yes' : 'No'} />
               <InfoRow label="Type" value={subscription.data.active?.type_label ?? '—'} />
               <InfoRow label="Active until" value={formatDate(subscription.data.active?.expires_at)} />
-              <InfoRow label="History entries" value={String(subscription.data.history.length)} />
-              {subscription.data.history.slice(0, 5).map((item) => (
-                <ListRow
-                  key={String(item.id)}
-                  title={item.plan}
-                  subtitle={`${item.status} · ${formatDate(item.expires_at)}`}
-                  trailing={<Badge label={item.status} tone={statusTone(item.status)} />}
-                />
-              ))}
             </>
           ) : null}
         </Card>

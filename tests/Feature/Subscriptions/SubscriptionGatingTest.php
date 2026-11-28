@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Subscriptions;
 
+use App\Models\Router;
 use App\Models\Subscription;
 use App\Models\User;
 use App\Services\SubscriptionService;
@@ -78,6 +79,8 @@ class SubscriptionGatingTest extends TestCase
     {
         $user = User::factory()->create();
         $user->assignRole('network-admin');
+        $router = Router::factory()->create();
+        $user->routers()->attach($router);
 
         $this->actingAs($user);
         \Livewire\Livewire::test('pages::subscriptions.index')
@@ -86,6 +89,7 @@ class SubscriptionGatingTest extends TestCase
 
         $this->assertDatabaseHas('subscriptions', [
             'user_id' => $user->id,
+            'router_id' => $router->id,
             'status' => 'pending',
         ]);
     }

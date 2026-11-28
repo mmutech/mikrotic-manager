@@ -1,6 +1,8 @@
-# MMU Tech Mobile
+# NetVouch Mobile
 
-Expo + TypeScript client for the Laravel `/api/v1` mobile API. It uses Expo Router, secure token storage, and a small custom UI layer.
+Smart Network. Seamless Access.
+
+Expo + TypeScript client for the NetVouch Laravel `/api/v1` mobile API. It uses Expo Router, secure token storage, and a small custom UI layer.
 
 ## Setup
 
@@ -29,6 +31,32 @@ npm run ios
 npx expo export --platform web
 ```
 
+## Over-the-air updates
+
+`expo-updates` and EAS Update are configured. JavaScript, TypeScript, and asset changes can be published without rebuilding the native app.
+
+One-time setup:
+
+```bash
+npx eas login
+npm run eas:configure
+npm run build:dev
+```
+
+Install that build once. It includes the native `expo-updates` module. After that, publish changes without a rebuild:
+
+```bash
+npm run update:dev
+npm run update:preview
+npm run update:production
+```
+
+Builds check for updates on launch and apply downloaded updates on the next cold start. **Account → App updates → Check for updates** forces a check and can restart immediately.
+
+`app.config.js` also accepts `EXPO_PUBLIC_UPDATE_URL` and `EXPO_PUBLIC_EAS_PROJECT_ID` as alternatives to values written by `npm run eas:configure`.
+
+Native changes still require a new build: adding/removing native packages, `app.json` native configuration, Expo SDK upgrades, or Bluetooth printer plugin changes. Changing `EXPO_PUBLIC_API_BASE_URL` only requires a new update.
+
 ## Screens
 
 - Login with Sanctum personal access token storage
@@ -36,6 +64,7 @@ npx expo export --platform web
 - Router list, detail, health checks, pending jobs, read-only HotSpot profile discovery, and tracked connection tests
 - Plan list, create, edit, activate/deactivate, and deletion guard
 - Voucher list, stats, detail, live RouterOS usage, generate, provision/revoke, and bulk actions
+- Voucher lifecycle (`Available` → `Active` → `Exhausted`/`Expired`) shown separately from live connection (`Connected`/`Disconnected`/`Unknown`)
 - Router status and permission-scoped reports
 - Account/subscription management for admins
 - Bluetooth printer selection, connection status, and 58mm/80mm paper width

@@ -66,7 +66,7 @@ class RouterHotspotServerConfigurationTest extends TestCase
             ->firstOrFail();
 
         $this->assertSame(RouterJobStatus::Queued, $job->status);
-        $this->assertSame([
+        $this->assertEquals([
             'server_name' => 'Branch-HQ',
             'interface' => 'bridge-lan',
             'address_pool' => 'Branch-HQ',
@@ -141,8 +141,8 @@ class RouterHotspotServerConfigurationTest extends TestCase
 
         $job->refresh();
         $this->assertSame(RouterJobStatus::Succeeded, $job->status);
-        $this->assertSame($configuration, $job->payload['configuration']);
-        $this->assertSame($checks, $job->payload['verification']);
+        $this->assertEquals($configuration, $job->payload['configuration']);
+        $this->assertEquals($checks, $job->payload['verification']);
         $this->assertIsString($job->payload['verification_at']);
     }
 

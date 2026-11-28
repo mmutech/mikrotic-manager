@@ -37,6 +37,15 @@ class RevokeVoucherJob implements ShouldQueue
             auth()->setUser($actor);
         }
         $service->revoke($voucher);
+
+        if ($actor) {
+            SendPushNotificationJob::dispatch(
+                [$actor->getKey()],
+                'Voucher revoked',
+                "Voucher {$voucher->username} has been revoked.",
+                ['screen' => 'vouchers', 'kind' => 'voucher_revoked', 'voucher_id' => $voucher->public_id],
+            );
+        }
     }
 
     public function failed(?Throwable $exception): void
@@ -52,6 +61,17 @@ class RevokeVoucherJob implements ShouldQueue
                 'provisioning_status' => ProvisioningStatus::RevocationFailed,
                 'provisioning_error' => $exception?->getMessage() ?: 'Voucher revocation failed after all attempts.',
             ]);
+        }
+
+        if ($actor = $this->actorId ? User::find($this->actorId) : null) {
+            $label = $voucher?->username ?: 'Voucher';
+
+            SendPushNotificationJob::dispatch(
+                [$actor->getKey()],
+                'Voucher revocation failed',
+                "Voucher {$label} could not be revoked. Open vouchers to review the error.",
+                ['screen' => 'vouchers', 'kind' => 'voucher_revoke_failed'],
+            );
         }
     }
 }

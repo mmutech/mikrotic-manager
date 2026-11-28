@@ -42,9 +42,10 @@ class SyncRouterIdentityJob implements ShouldQueue
     public function handle(RouterGateway $gateway, RouterJobService $jobs): void
     {
         $correlationId = app(CorrelationContext::class)->set($this->correlationId);
+        // Resolve the RouterJob first so a missing/deleted router still settles
+        // the queued job instead of leaving it stuck in `queued` forever.
         $job = RouterJob::query()
             ->whereKey($this->routerJobId)
-            ->where('router_id', $this->routerId)
             ->where('type', 'sync_identity')
             ->first();
 
@@ -54,7 +55,7 @@ class SyncRouterIdentityJob implements ShouldQueue
 
         $router = Router::find($this->routerId);
 
-        if ($router === null) {
+        if ($router === null || (int) $job->router_id !== $this->routerId) {
             $jobs->markFailed($job, 'Router is not available for identity synchronization.');
 
             return;

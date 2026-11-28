@@ -74,7 +74,7 @@ final class VoucherService
                     'validity_seconds' => $plan->validity_seconds,
                     'validity_starts' => $plan->validity_starts,
                     'expiry_policy' => $plan->expiry_policy,
-                    'lifecycle_status' => VoucherLifecycleStatus::Pending,
+                    'lifecycle_status' => VoucherLifecycleStatus::Available,
                     'provisioning_status' => ProvisioningStatus::Pending,
                 ]));
             }

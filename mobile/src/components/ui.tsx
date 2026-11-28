@@ -46,11 +46,13 @@ export function Screen({
   header,
   scroll = true,
   contentStyle,
+  safeAreaStyle,
 }: {
   children: ReactNode;
   header?: ReactNode;
   scroll?: boolean;
   contentStyle?: StyleProp<ViewStyle>;
+  safeAreaStyle?: StyleProp<ViewStyle>;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -147,7 +149,7 @@ export function Screen({
   );
 
   return (
-    <SafeAreaView style={styles.screen} edges={['top', 'left', 'right']} {...swipeHandlers}>
+    <SafeAreaView style={[styles.screen, safeAreaStyle]} edges={['top', 'left', 'right']} {...swipeHandlers}>
       {header ? (
         <View
           style={[

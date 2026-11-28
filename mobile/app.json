@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "MMU Tech",
+    "name": "NetVouch",
     "slug": "mmutech-mobile",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -36,9 +36,16 @@
       ],
       "expo-sharing",
       [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/android-icon-monochrome.png",
+          "color": "#2563EB"
+        }
+      ],
+      [
         "@ricka7x/expo-thermal-printer",
         {
-          "bluetoothPermission": "MMU Tech uses Bluetooth to print Wi-Fi vouchers on a thermal receipt printer."
+          "bluetoothPermission": "NetVouch uses Bluetooth to print Wi-Fi vouchers on a thermal receipt printer."
         }
       ]
     ]

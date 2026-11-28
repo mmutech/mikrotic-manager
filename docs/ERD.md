@@ -20,11 +20,11 @@
 - `purchases`: customer purchases
 - `vouchers`: generated vouchers with lifecycle and provisioning status (separate)
 - `voucher_usage`: usage tracking
-- `transactions`: payment transactions
+- `transactions`: payment transactions; `subscription_id` links a Paystack checkout to a subscription renewal request
 - `payment_webhook_events`: Paystack webhooks
 
 ### Billing
-- `subscriptions`: user_id, optional router_id, type (monthly/yearly plan), status (pending/active/expired/approved), starts_at, expires_at, price/amount snapshot, currency, metadata — required for `network-admin` and `sales-agent` access. The legacy `plan` column mirrors `type`; prices are admin-managed per type in `settings` (`subscription.price.monthly`, `subscription.price.yearly`)
+- `subscriptions`: user_id, router_id (the router this subscription covers; null is a legacy global subscription), type (monthly/yearly plan), status (pending/active/expired/approved/rejected), starts_at, expires_at, price/amount snapshot, currency, metadata — required for `network-admin` and `sales-agent` access to their routers. Web renewal requests redirect to a Paystack checkout; a verified payment activates the request automatically. The legacy `plan` column mirrors `type`; prices are admin-managed per type in `settings` (`subscription.price.monthly`, `subscription.price.yearly`)
 
 ### System
 - `audit_logs`: immutable audit trail
@@ -44,8 +44,9 @@
 ## Status Enums
 - UserStatus: Active, Inactive
 - RouterStatus: Pending, Online, Offline, Disabled, Error, Archived
-- ProvisioningStatus: Pending, Provisioning, Provisioned, Failed
-- VoucherLifecycleStatus: Pending, Active, Used, Expired, Revoked
+- ProvisioningStatus: Pending, Queued, Provisioning, Provisioned, Failed, RevocationFailed, Disabling, Disabled, Removing, Removed
+- VoucherLifecycleStatus: Available, Active, Exhausted, Expired, Revoked (plus legacy Pending/Suspended)
+- VoucherConnectionStatus: Connected, Disconnected, Unknown (live RouterOS read; not persisted as lifecycle)
 - RouterJobStatus: Queued, Running, Succeeded, Failed, Retrying, Cancelled
 - HealthCheckStatus: Online, Offline, AuthenticationFailed, TlsError, Timeout, Error
 - RouterErrorCategory: Dns, Timeout, ConnectionRefused, Tls, Authentication, Authorization, Http, InvalidResponse, Configuration, Unknown

@@ -1,5 +1,6 @@
 import { apiClient, type QueryParams } from '@/src/api/client';
 import type {
+  AppNotification,
   BulkResult,
   HotspotProfile,
   Identifier,
@@ -52,11 +53,18 @@ export interface ActivateSubscriptionInput {
 
 export interface RequestSubscriptionInput {
   type?: string;
+  router_id: string;
 }
 
 export interface UpdateSubscriptionPricesInput {
   monthly: number | string;
   yearly: number | string;
+}
+
+export interface RegisterPushTokenInput {
+  token: string;
+  platform?: string;
+  device_name?: string;
 }
 
 export interface RouterDetail extends RouterRecord {
@@ -93,6 +101,33 @@ export const api = {
     },
   },
 
+  notifications: {
+    register(input: RegisterPushTokenInput): Promise<{ id: Identifier; token: string; platform: string }> {
+      return apiClient.data('/push-tokens', { method: 'POST', body: input });
+    },
+    unregister(token: string): Promise<void> {
+      return apiClient.data<void>('/push-tokens', { method: 'DELETE', body: { token } });
+    },
+    list(params?: QueryParams): Promise<ListResult<AppNotification>> {
+      return apiClient.list<AppNotification>('/notifications', params);
+    },
+    unreadCount(): Promise<{ count: number }> {
+      return apiClient.data<{ count: number }>('/notifications/unread-count');
+    },
+    updatePreference(enabled: boolean): Promise<{ notifications_enabled: boolean }> {
+      return apiClient.data<{ notifications_enabled: boolean }>('/notifications/preferences', {
+        method: 'PUT',
+        body: { enabled },
+      });
+    },
+    markRead(id: string): Promise<AppNotification> {
+      return apiClient.data<AppNotification>(`/notifications/${segment(id)}/read`, { method: 'POST' });
+    },
+    markAllRead(): Promise<{ updated: number }> {
+      return apiClient.data<{ updated: number }>('/notifications/read-all', { method: 'POST' });
+    },
+  },
+
   subscription: {
     mine(): Promise<SubscriptionOverview> {
       return apiClient.data<SubscriptionOverview>('/subscription');
@@ -100,8 +135,21 @@ export const api = {
     plans(): Promise<SubscriptionPlanOption[]> {
       return apiClient.data<SubscriptionPlanOption[]>('/subscription/plans');
     },
-    requestRenewal(input: RequestSubscriptionInput = {}): Promise<{ subscription: Subscription; pending: boolean }> {
-      return apiClient.data<{ subscription: Subscription; pending: boolean }>('/subscription/request', {
+    availableRouters(): Promise<RouterRecord[]> {
+      return apiClient.data<RouterRecord[]>('/subscription/routers');
+    },
+    requestRenewal(input: RequestSubscriptionInput): Promise<{
+      subscription: Subscription;
+      pending: boolean;
+      plan?: SubscriptionPlanOption;
+      router?: { id: Identifier; public_id?: string | null; name: string };
+    }> {
+      return apiClient.data<{
+        subscription: Subscription;
+        pending: boolean;
+        plan?: SubscriptionPlanOption;
+        router?: { id: Identifier; public_id?: string | null; name: string };
+      }>('/subscription/request', {
         method: 'POST',
         body: input,
       });
@@ -237,11 +285,11 @@ export const api = {
     overview(): Promise<Overview> {
       return apiClient.data<Overview>('/reports');
     },
-    vouchers(): Promise<VoucherStats> {
-      return apiClient.data<VoucherStats>('/reports/vouchers');
+    vouchers(router?: string): Promise<VoucherStats> {
+      return apiClient.data<VoucherStats>('/reports/vouchers', { params: { router } });
     },
-    revenue(): Promise<RevenueReport> {
-      return apiClient.data<RevenueReport>('/reports/revenue');
+    revenue(router?: string): Promise<RevenueReport> {
+      return apiClient.data<RevenueReport>('/reports/revenue', { params: { router } });
     },
     routers(): Promise<RouterSummary> {
       return apiClient.data<RouterSummary>('/reports/routers');

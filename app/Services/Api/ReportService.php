@@ -17,6 +17,7 @@ use App\Models\User;
 use App\Models\Voucher;
 use App\Support\Roles;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 final class ReportService
@@ -51,16 +52,20 @@ final class ReportService
                 'total' => (clone $transactions)->count(),
                 'paid' => (clone $transactions)->where('status', TransactionStatus::Paid->value)->count(),
             ],
-            'revenue' => $this->revenue($user),
+            'revenue' => $this->voucherRevenue($user),
             'routers' => $this->routerCounts($user),
             'subscriptions' => $this->subscriptionCounts($user),
         ];
     }
 
     /** @return array<string, mixed> */
-    public function voucherStats(User $user, string $period = 'all'): array
+    public function voucherStats(User $user, string $period = 'all', ?int $routerId = null): array
     {
         $query = $this->scopeVoucherPeriod($this->vouchersQuery($user), $period);
+
+        if ($routerId !== null) {
+            $query->where('vouchers.router_id', $routerId);
+        }
 
         $grouped = (clone $query)
             ->toBase()
@@ -93,7 +98,10 @@ final class ReportService
             'total' => (clone $query)->count(),
             'by_lifecycle' => $grouped,
             'active' => (int) ($grouped['active'] ?? 0),
+            'available' => (int) ($grouped['available'] ?? 0),
             'pending' => (int) ($grouped['pending'] ?? 0),
+            'exhausted' => (int) ($grouped['exhausted'] ?? 0),
+            'expired' => (int) ($grouped['expired'] ?? 0),
             'revoked' => (int) ($grouped['revoked'] ?? 0),
             'provisioned' => (clone $query)->where('provisioning_status', 'provisioned')->count(),
             'provisioning_failed' => (clone $query)->whereIn('provisioning_status', ['failed', 'revocation_failed'])->count(),
@@ -113,7 +121,7 @@ final class ReportService
     }
 
     /** @return array<string, mixed> */
-    public function voucherRevenue(User $user, string $period = 'all'): array
+    public function voucherRevenue(User $user, string $period = 'all', ?int $routerId = null): array
     {
         $query = $this->scopeVoucherPeriod(
             $this->vouchersQuery($user)
@@ -121,6 +129,10 @@ final class ReportService
                 ->where('vouchers.provisioning_status', 'provisioned'),
             $period,
         );
+
+        if ($routerId !== null) {
+            $query->where('vouchers.router_id', $routerId);
+        }
 
         $byCurrency = (clone $query)
             ->toBase()
@@ -139,19 +151,40 @@ final class ReportService
             ])
             ->all();
 
+        $monthly = (clone $query)
+            ->toBase()
+            ->get(['vouchers.created_at as created_at', 'plans.price as price', 'plans.currency as currency'])
+            ->groupBy(fn ($row): string => $row->created_at
+                ? Carbon::parse($row->created_at)->format('Y-m')
+                : 'unknown')
+            ->map(fn ($rows, string $period): array => [
+                'period' => $period,
+                'vouchers' => $rows->count(),
+                'amount' => (float) $rows->sum('price'),
+                'currencies' => $rows->pluck('currency')->unique()->values()->all(),
+            ])
+            ->sortByDesc('period')
+            ->values()
+            ->all();
+
         return [
             'period' => $period,
             'total_amount' => (float) (clone $query)->sum('plans.price'),
             'voucher_count' => (int) (clone $query)->count(),
             'by_currency' => $byCurrency,
+            'monthly' => $monthly,
         ];
     }
 
     /** @return array<string, mixed> */
-    public function revenue(User $user): array
+    public function revenue(User $user, ?int $routerId = null): array
     {
         $query = $this->transactionsQuery($user)
             ->where('status', TransactionStatus::Paid->value);
+
+        if ($routerId !== null) {
+            $query->where('transactions.router_id', $routerId);
+        }
 
         $byCurrency = (clone $query)
             ->select('currency', DB::raw('COUNT(*) as total'), DB::raw('COALESCE(SUM(amount), 0) as amount'))

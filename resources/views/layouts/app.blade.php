@@ -11,6 +11,7 @@
         @vite(['resources/css/app.css', 'resources/js/app.js'])
     </head>
     <body class="h-full font-sans text-slate-900 antialiased">
+        @php($unreadNotifications = auth()->check() ? auth()->user()->unreadNotifications()->count() : 0)
         <div x-data="{ sidebarOpen: false }" class="min-h-full">
             <div
                 x-cloak
@@ -29,11 +30,11 @@
                 <div class="flex h-20 items-center justify-between gap-3 border-b border-white/10 px-5">
                     <a href="{{ route('dashboard') }}" class="flex items-center gap-3 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60">
                         <span class="flex h-11 w-11 items-center justify-center rounded-2xl bg-brand-600 text-lg font-black tracking-tight text-white shadow-lg shadow-brand-600/30">
-                            MMU
+                            NV
                         </span>
                         <span>
                             <span class="block text-base font-bold tracking-tight text-white">{{ config('app.name') }}</span>
-                            <span class="block text-[11px] font-medium uppercase tracking-[0.18em] text-slate-400">{{ config('mmutech.brand.product') }}</span>
+                            <span class="block text-[11px] font-medium uppercase tracking-[0.18em] text-slate-400">{{ config('mmutech.brand.tagline') }}</span>
                         </span>
                     </a>
 
@@ -166,6 +167,12 @@
                                 Subscription
                             </a>
                         @endif
+                        <a href="{{ route('notifications.index') }}" @class(['mm-nav-link', 'mm-nav-link-active' => request()->routeIs('notifications.*')])>
+                            <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M14.857 17.082a23.848 23.848 0 0 0 5.454-1.31A8.967 8.967 0 0 1 18 9.75V9a6 6 0 0 0-12 0v.75a8.967 8.967 0 0 1-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 0 1-5.714 0m5.714 0a3 3 0 1 1-5.714 0" />
+                            </svg>
+                            Notifications
+                        </a>
                         <a href="{{ route('account.password') }}" @class(['mm-nav-link', 'mm-nav-link-active' => request()->routeIs('account.*')])>
                             <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V7.125a4.5 4.5 0 1 0-9 0V10.5m-1.5 0h12A1.5 1.5 0 0 1 19.5 12v7.5A1.5 1.5 0 0 1 18 21H6a1.5 1.5 0 0 1-1.5-1.5V12A1.5 1.5 0 0 1 6 10.5Z" />
@@ -220,10 +227,25 @@
 
                         <div class="min-w-0 flex-1">
                             <p class="truncate text-sm font-semibold text-slate-900">{{ $title ?? 'Workspace' }}</p>
-                            <p class="hidden text-xs text-slate-500 sm:block">{{ config('mmutech.brand.product') }}</p>
+                            <p class="hidden text-xs text-slate-500 sm:block">{{ config('mmutech.brand.tagline') }}</p>
                         </div>
 
                         <div class="flex items-center gap-2">
+                            <a
+                                href="{{ route('notifications.index') }}"
+                                @class(['relative rounded-xl border border-slate-200 p-2 text-slate-600 transition hover:bg-slate-50 hover:text-slate-900', 'bg-slate-100 text-slate-900' => request()->routeIs('notifications.*')])
+                                aria-label="Notifications"
+                            >
+                                <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M14.857 17.082a23.848 23.848 0 0 0 5.454-1.31A8.967 8.967 0 0 1 18 9.75V9a6 6 0 0 0-12 0v.75a8.967 8.967 0 0 1-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 0 1-5.714 0m5.714 0a3 3 0 1 1-5.714 0" />
+                                </svg>
+                                @if ($unreadNotifications > 0)
+                                    <span class="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-brand-600 px-1 text-[10px] font-bold text-white ring-2 ring-white">
+                                        {{ $unreadNotifications > 99 ? '99+' : $unreadNotifications }}
+                                    </span>
+                                @endif
+                            </a>
+
                             <span class="hidden items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500 sm:inline-flex">
                                 <span class="h-1.5 w-1.5 rounded-full bg-success-600"></span>
                                 {{ app()->environment() }}

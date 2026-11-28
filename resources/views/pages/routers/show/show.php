@@ -1273,7 +1273,7 @@ new #[Layout('layouts::app')] #[Title('Router')] class extends Component
         $this->closeConfirmationDialog();
         $this->dispatchAlert(
             'Managed reset queued',
-            'MMUTech-managed router configuration will be removed and read back for verification.',
+            'NetVouch-managed router configuration will be removed and read back for verification.',
         );
     }
 

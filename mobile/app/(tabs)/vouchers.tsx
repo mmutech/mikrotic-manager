@@ -22,14 +22,14 @@ import { PaginatedList } from '@/src/components/PaginatedList';
 import { useAction } from '@/src/hooks/useAction';
 import { usePaginatedResource } from '@/src/hooks/usePaginatedResource';
 import { useResource } from '@/src/hooks/useResource';
-import { formatBytes, statusTone } from '@/src/format';
+import { connectionLabel, formatBytes, statusTone } from '@/src/format';
 import { printVouchers } from '@/src/print/vouchers';
 import { theme } from '@/src/theme';
 import type { Identifier, Voucher } from '@/src/types';
 
 const LIFECYCLE_OPTIONS = [
   { label: 'All', value: '' },
-  { label: 'Pending', value: 'pending' },
+  { label: 'Available', value: 'available' },
   { label: 'Active', value: 'active' },
   { label: 'Exhausted', value: 'exhausted' },
   { label: 'Expired', value: 'expired' },
@@ -79,7 +79,7 @@ export default function VouchersScreen() {
     [search, lifecycle],
     { perPage: 10, getKey: voucherIdentifier },
   );
-  const stats = useResource(() => api.vouchers.stats(), []);
+  const stats = useResource(() => api.vouchers.stats('all'), []);
 
   useEffect(() => {
     const timeout = setTimeout(() => setSearch(searchInput.trim()), 250);
@@ -238,14 +238,29 @@ export default function VouchersScreen() {
             ) : null}
 
             {stats.data ? (
-              <Section title="Voucher stats">
+              <Section title="Voucher stats · All time">
                 <Card>
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-                    <StatTile label="Total" value={stats.data.total} compact />
-                    <StatTile label="Active" value={stats.data.active} tone="success" compact />
-                    <StatTile label="Pending" value={stats.data.pending} tone="warning" compact />
-                    <StatTile label="Failed" value={stats.data.provisioning_failed} tone="danger" compact />
-                    <StatTile label="Data used" value={formatBytes(stats.data.data_used_bytes)} compact />
+                  <View style={styles.statsRow}>
+                    <View style={styles.statCell}>
+                      <StatTile label="Total" value={stats.data.total} compact />
+                    </View>
+                    <View style={styles.statCell}>
+                      <StatTile label="Active" value={stats.data.active} tone="success" compact />
+                    </View>
+                    <View style={styles.statCell}>
+                      <StatTile label="Available" value={stats.data.available ?? stats.data.pending} tone="warning" compact />
+                    </View>
+                  </View>
+                  <View style={[styles.statsRow, styles.statsRowSecond]}>
+                    <View style={styles.statCell}>
+                      <StatTile label="Exhausted" value={stats.data.exhausted ?? 0} tone="warning" compact />
+                    </View>
+                    <View style={styles.statCell}>
+                      <StatTile label="Expired" value={stats.data.expired ?? 0} tone="danger" compact />
+                    </View>
+                    <View style={styles.statCell}>
+                      <StatTile label="Revoked" value={stats.data.revoked} tone="danger" compact />
+                    </View>
                   </View>
                 </Card>
               </Section>
@@ -304,6 +319,11 @@ function VoucherRow({
   onOpen: () => void;
   style?: StyleProp<ViewStyle>;
 }) {
+  const connectionStatus =
+    voucher.connection_status ?? voucher.live_usage?.connection_status ?? voucher.live_usage?.status ?? 'unknown';
+  const connectionText =
+    voucher.connection_label ?? voucher.live_usage?.connection_label ?? connectionLabel(connectionStatus);
+
   return (
     <View style={[styles.row, style]}>
       <Pressable
@@ -322,13 +342,14 @@ function VoucherRow({
           </Text>
         </View>
         <Text style={styles.rowUsage}>
-          Connected {voucher.connected_time ?? '—'} · Consumption {voucher.consumption ?? '—'}
+          {connectionText} · Time {voucher.connected_time ?? '—'} · Data {voucher.consumption ?? '—'}
         </Text>
         <View style={styles.rowBadges}>
           <Badge
             label={voucher.lifecycle_label ?? voucher.lifecycle_status ?? '—'}
             tone={statusTone(voucher.lifecycle_status)}
           />
+          <Badge label={connectionText} tone={statusTone(connectionStatus)} />
           <Badge
             label={voucher.provisioning_label ?? voucher.provisioning_status ?? '—'}
             tone={statusTone(voucher.provisioning_status)}
@@ -340,6 +361,17 @@ function VoucherRow({
 }
 
 const styles = StyleSheet.create({
+  statsRow: {
+    flexDirection: 'row',
+    gap: theme.spacing.xs,
+  },
+  statsRowSecond: {
+    marginTop: theme.spacing.xs,
+  },
+  statCell: {
+    flex: 1,
+    minWidth: 0,
+  },
   listHeading: {
     marginTop: theme.spacing.lg,
     marginBottom: theme.spacing.sm,

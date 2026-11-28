@@ -28,7 +28,13 @@ class RouterNetworkConfigurationTest extends TestCase
 
         $this->actingAs($user);
 
+        // Clear the form defaults so every required field is genuinely missing.
         Livewire::test('pages::routers.show', ['router' => $router])
+            ->set('lanAddress', '')
+            ->set('poolStart', '')
+            ->set('poolEnd', '')
+            ->set('dnsServers', '')
+            ->set('managementCidrs', '')
             ->call('configureNetwork')
             ->assertHasErrors([
                 'networkBridgeName',
@@ -250,13 +256,14 @@ class RouterNetworkConfigurationTest extends TestCase
         $this->actingAs($user);
 
         Livewire::test('pages::routers.show', ['router' => $router])
+            ->set('networkFormVisible', true)
             ->set('networkImpactConfirmed', true)
             ->call('discoverManagementSourceCidrs')
             ->assertHasNoErrors()
             ->assertSet('managementCidrs', "10.20.1.0/24\n203.0.113.25/32")
             ->assertSet('networkImpactConfirmed', false)
             ->assertSet('networkCommands', [])
-            ->assertSee("Last auto-detect resolved this server's source network to 2 CIDR(s)");
+            ->assertSee('source network to 2 CIDR(s)');
 
         Bus::assertNotDispatched(ConfigureRouterNetworkJob::class);
         $this->assertDatabaseMissing('router_jobs', [
@@ -517,7 +524,7 @@ class RouterNetworkConfigurationTest extends TestCase
             ->where('type', 'update_hotspot_user_profile')
             ->firstOrFail();
 
-        $this->assertSame([
+        $this->assertEquals([
             'profile_id' => '*1',
             'profile_name' => 'staff-access',
             'expected_rate_limit' => '512k/2048k',

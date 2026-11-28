@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { api } from '@/src/api/endpoints';
 import { apiClient } from '@/src/api/client';
 import { clearToken, readToken, saveToken } from '@/src/auth/token';
+import { unregisterPushNotifications } from '@/src/notifications/pushNotifications';
 import type { User } from '@/src/types';
 
 interface AuthContextValue {
@@ -72,7 +73,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const result = await api.auth.login({
       email: email.trim(),
       password,
-      device_name: `mmutech-${Platform.OS}`,
+      device_name: `netvouch-${Platform.OS}`,
     });
 
     await saveToken(result.token);
@@ -84,6 +85,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async (): Promise<void> => {
     try {
+      // Unregister while the token is still valid so this device stops receiving pushes.
+      await unregisterPushNotifications();
       await api.auth.logout();
     } finally {
       await clearSession();
@@ -93,6 +96,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const deactivateAccount = useCallback(async (): Promise<void> => {
     // Only clear the local session after the server confirms the deactivation
     // so a failed request leaves the user signed in and able to retry.
+    await unregisterPushNotifications();
     await api.auth.deactivateAccount();
     await clearSession();
   }, [clearSession]);

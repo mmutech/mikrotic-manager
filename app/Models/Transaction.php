@@ -19,6 +19,7 @@ class Transaction extends Model
         'provider_reference',
         'customer_id',
         'purchase_id',
+        'subscription_id',
         'voucher_id',
         'plan_id',
         'router_id',
@@ -58,6 +59,11 @@ class Transaction extends Model
     public function purchase(): BelongsTo
     {
         return $this->belongsTo(Purchase::class);
+    }
+
+    public function subscription(): BelongsTo
+    {
+        return $this->belongsTo(Subscription::class);
     }
 
     public function voucher(): BelongsTo

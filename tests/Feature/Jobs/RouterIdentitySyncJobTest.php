@@ -46,7 +46,8 @@ class RouterIdentitySyncJobTest extends TestCase
 
         $this->assertSame('JEDC-HQ', $router->identity);
         $this->assertSame('succeeded', $routerJob->status->value);
-        $this->assertSame([
+        // MySQL's JSON column normalises object key order, so compare by value.
+        $this->assertEquals([
             'status' => 'passed',
             'expected' => 'JEDC-HQ',
             'actual' => 'JEDC-HQ',

@@ -17,11 +17,36 @@ new #[Layout('layouts::app')] #[Title('Security')] class extends Component
 
     public string $password_confirmation = '';
 
+    public bool $notificationsEnabled = true;
+
     public function mount(): void
     {
+        $this->notificationsEnabled = (bool) auth()->user()->notifications_enabled;
+
         if (auth()->user()->must_change_password) {
             session()->now('error', 'Your password was set by an administrator and must be changed before continuing.');
         }
+    }
+
+    public function updatedNotificationsEnabled(): void
+    {
+        /** @var \App\Models\User $user */
+        $user = auth()->user();
+        $user->forceFill(['notifications_enabled' => $this->notificationsEnabled])->save();
+
+        app(AuditLogger::class)->record(
+            'notifications.preference_updated',
+            $user,
+            metadata: ['enabled' => $this->notificationsEnabled],
+            actor: $user,
+        );
+
+        $this->dispatch(
+            'app-alert',
+            title: 'Notifications updated',
+            message: $this->notificationsEnabled ? 'Notifications are enabled.' : 'Notifications are turned off.',
+            type: 'success',
+        );
     }
 
     public function updatePassword(AuditLogger $audit): void
@@ -99,6 +124,30 @@ new #[Layout('layouts::app')] #[Title('Security')] class extends Component
                 <dd class="mt-1 text-sm font-medium text-slate-900">{{ $user->status->label() }}</dd>
             </div>
         </dl>
+    </div>
+
+    <div class="mm-card overflow-hidden">
+        <div class="border-b border-slate-200 px-5 py-4 sm:px-6">
+            <h2 class="text-base font-semibold text-slate-900">Notifications</h2>
+            <p class="mt-1 text-sm text-slate-500">Control alerts for this account. Push delivery is available in the native mobile app.</p>
+        </div>
+        <div class="space-y-4 px-5 py-5 sm:px-6">
+            <label class="flex cursor-pointer items-start gap-3">
+                <input
+                    type="checkbox"
+                    wire:model.live="notificationsEnabled"
+                    wire:loading.attr="disabled"
+                    class="mt-1 h-5 w-5 rounded border-slate-300 accent-brand-600"
+                >
+                <span>
+                    <span class="block text-sm font-semibold text-slate-900">Alerts enabled</span>
+                    <span class="mt-1 block text-sm text-slate-500">When off, subscription, voucher, and router alerts are not queued for this account.</span>
+                </span>
+            </label>
+            <a href="{{ route('notifications.index') }}" class="inline-flex text-sm font-semibold text-brand-600 hover:text-brand-700">
+                Notification history →
+            </a>
+        </div>
     </div>
 
     <div class="mm-card overflow-hidden">

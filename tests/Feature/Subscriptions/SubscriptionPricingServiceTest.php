@@ -31,6 +31,13 @@ class SubscriptionPricingServiceTest extends TestCase
         $this->assertSame(10000.0, $pricing->priceFor(SubscriptionType::Yearly));
         $this->assertSame('NGN', $pricing->currency());
         $this->assertSame([
+            'value' => 'yearly',
+            'label' => 'Yearly',
+            'days' => 365,
+            'price' => 10000.0,
+            'currency' => 'NGN',
+        ], $pricing->plan(SubscriptionType::Yearly));
+        $this->assertSame([
             [
                 'value' => 'monthly',
                 'label' => 'Monthly',

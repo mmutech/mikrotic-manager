@@ -5,12 +5,15 @@ namespace App\Services;
 use App\Enums\HealthCheckStatus;
 use App\Enums\RouterErrorCategory;
 use App\Enums\RouterStatus;
+use App\Enums\UserStatus;
 use App\Exceptions\RouterProbeException;
+use App\Jobs\SendPushNotificationJob;
 use App\Models\Router;
 use App\Models\RouterHealthCheck;
 use App\Models\User;
 use App\Support\CorrelationContext;
 use App\Support\Redactor;
+use App\Support\Roles;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -38,6 +41,7 @@ class RouterHealthService
 
         try {
             $probe = $this->gateway->probe($router, $correlationId);
+            $previousStatus = $router->status;
 
             $check = DB::transaction(function () use ($router, $probe): RouterHealthCheck {
                 $attributes = [
@@ -84,6 +88,15 @@ class RouterHealthService
                 ]);
             });
 
+            if ($previousStatus !== RouterStatus::Online && $router->status === RouterStatus::Online) {
+                $this->notifyRouterStatus(
+                    $router,
+                    'Router back online',
+                    "{$router->name} is reachable again.",
+                    ['screen' => 'router-status', 'kind' => 'router_recovered'],
+                );
+            }
+
             if ($audit) {
                 $this->audit->record(
                     'router.health_check_succeeded',
@@ -113,6 +126,7 @@ class RouterHealthService
     ): RouterHealthCheck {
         $safeMessage = $this->redactor->scrubString($exception->getMessage());
         $failures = $router->consecutive_failures + 1;
+        $previousStatus = $router->status;
 
         $check = DB::transaction(function () use ($router, $exception, $safeMessage, $failures): RouterHealthCheck {
             $status = $router->status;
@@ -156,6 +170,18 @@ class RouterHealthService
             'correlation_id' => $correlationId,
         ]);
 
+        // Only the first failure matters: health checks repeat every few
+        // minutes, and we do not want to flood devices with duplicate alerts.
+        if ($previousStatus === RouterStatus::Online
+            && in_array($router->status, [RouterStatus::Offline, RouterStatus::Error], true)) {
+            $this->notifyRouterStatus(
+                $router,
+                'Router connection problem',
+                "{$router->name} is unreachable ({$exception->category->label()}).",
+                ['screen' => 'router-status', 'kind' => 'router_offline'],
+            );
+        }
+
         if ($audit) {
             $this->audit->record(
                 'router.health_check_failed',
@@ -171,5 +197,27 @@ class RouterHealthService
         }
 
         return $check;
+    }
+
+    /** @param array<string, mixed> $data */
+    private function notifyRouterStatus(Router $router, string $title, string $body, array $data): void
+    {
+        $assigned = $router->users()
+            ->where('status', UserStatus::Active->value)
+            ->pluck('users.id')
+            ->all();
+
+        $admins = User::query()
+            ->role(Roles::SUPER_ADMIN, 'web')
+            ->where('status', UserStatus::Active->value)
+            ->pluck('id')
+            ->all();
+
+        SendPushNotificationJob::dispatch(
+            array_values(array_unique([...$assigned, ...$admins])),
+            $title,
+            $body,
+            [...$data, 'router_id' => $router->public_id],
+        );
     }
 }

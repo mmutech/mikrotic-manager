@@ -33,7 +33,7 @@ function writeVoucher(write: EscPosBuilder, voucher: Voucher, columns: number): 
     .align('center')
     .bold(true)
     .size(2, 1)
-    .line('MMU TECH', encodeCodepage850)
+    .line('NETVOUCH', encodeCodepage850)
     .size(1, 1)
     .bold(false)
     .line('WI-FI VOUCHER', encodeCodepage850)

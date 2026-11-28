@@ -10,14 +10,19 @@ use App\Jobs\RevokeVoucherJob;
 use App\Jobs\TestRouterConnectionJob;
 use App\Models\Plan;
 use App\Models\Router;
+use App\Models\Setting;
 use App\Models\Subscription;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Models\Voucher;
+use App\Notifications\NetVouchNotification;
+use App\Services\PushNotificationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request as ClientRequest;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
 
@@ -126,6 +131,8 @@ class MobileApiTest extends TestCase
 
         $user = User::factory()->create();
         $user->assignRole('network-admin');
+        $router = Router::factory()->create();
+        $user->routers()->attach($router);
         $token = $user->createToken('phpunit', ['*'])->plainTextToken;
 
         $this->withToken($token)
@@ -144,7 +151,16 @@ class MobileApiTest extends TestCase
             ->assertJsonPath('data.1.price', 10000);
 
         $this->withToken($token)
-            ->postJson('/api/v1/subscription/request', ['type' => 'yearly'])
+            ->getJson('/api/v1/subscription/routers')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.public_id', $router->public_id);
+
+        $this->withToken($token)
+            ->postJson('/api/v1/subscription/request', [
+                'type' => 'yearly',
+                'router_id' => $router->public_id,
+            ])
             ->assertCreated()
             ->assertJsonPath('data.subscription.status', 'pending')
             ->assertJsonPath('data.subscription.type', 'yearly')
@@ -158,11 +174,116 @@ class MobileApiTest extends TestCase
             ->assertForbidden()
             ->assertJsonPath('error', 'subscription_inactive');
 
-        $this->grantSubscription($user);
+        $this->grantSubscription($user, router: $router);
 
         $this->withToken($token)
             ->getJson('/api/v1/routers')
-            ->assertOk();
+            ->assertOk()
+            ->assertJsonCount(1, 'data');
+    }
+
+    public function test_subscription_request_picks_price_from_the_requested_plan(): void
+    {
+        Queue::fake();
+
+        Setting::query()->create([
+            'key' => 'subscription.price.monthly',
+            'value' => '2500',
+            'type' => 'float',
+        ]);
+        Setting::query()->create([
+            'key' => 'subscription.price.yearly',
+            'value' => '25000',
+            'type' => 'float',
+        ]);
+        Setting::query()->create([
+            'key' => 'subscription.currency',
+            'value' => 'NGN',
+            'type' => 'string',
+        ]);
+
+        $user = User::factory()->create();
+        $user->assignRole('network-admin');
+        $router = Router::factory()->create();
+        $user->routers()->attach($router);
+        $token = $user->createToken('phpunit', ['*'])->plainTextToken;
+
+        $this->withToken($token)
+            ->postJson('/api/v1/subscription/request', [
+                'type' => 'yearly',
+                'router_id' => $router->public_id,
+                'price' => 1,
+                'amount' => 1,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.subscription.type', 'yearly')
+            ->assertJsonPath('data.subscription.price', '25000.00')
+            ->assertJsonPath('data.subscription.currency', 'NGN')
+            ->assertJsonPath('data.plan.value', 'yearly')
+            ->assertJsonPath('data.plan.price', 25000)
+            ->assertJsonPath('data.plan.currency', 'NGN');
+
+        $this->assertDatabaseHas('subscriptions', [
+            'user_id' => $user->id,
+            'router_id' => $router->id,
+            'type' => 'yearly',
+            'status' => 'pending',
+            'amount' => '25000.00',
+            'currency' => 'NGN',
+        ]);
+
+        $admin = User::factory()->create();
+        $admin->assignRole('super-admin');
+        Auth::guard('sanctum')->forgetUser();
+
+        $this->withToken($admin->createToken('phpunit', ['*'])->plainTextToken)
+            ->postJson("/api/v1/subscriptions/{$user->id}/approve")
+            ->assertCreated()
+            ->assertJsonPath('data.subscription.type', 'yearly')
+            ->assertJsonPath('data.subscription.price', '25000.00')
+            ->assertJsonPath('data.subscription.currency', 'NGN');
+    }
+
+    public function test_approved_subscription_is_scoped_to_the_requested_router(): void
+    {
+        Queue::fake();
+
+        $agent = User::factory()->create();
+        $agent->assignRole('sales-agent');
+        $selectedRouter = Router::factory()->create();
+        $otherRouter = Router::factory()->create();
+        $agent->routers()->attach([$selectedRouter->id, $otherRouter->id]);
+        $token = $agent->createToken('phpunit', ['*'])->plainTextToken;
+
+        $this->withToken($token)
+            ->postJson('/api/v1/subscription/request', [
+                'type' => 'monthly',
+                'router_id' => $selectedRouter->public_id,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.subscription.router_id', $selectedRouter->id)
+            ->assertJsonPath('data.router.public_id', $selectedRouter->public_id);
+
+        $admin = User::factory()->create();
+        $admin->assignRole('super-admin');
+        Auth::guard('sanctum')->forgetUser();
+
+        $this->withToken($admin->createToken('phpunit', ['*'])->plainTextToken)
+            ->postJson("/api/v1/subscriptions/{$agent->id}/approve")
+            ->assertCreated()
+            ->assertJsonPath('data.subscription.router_id', $selectedRouter->id);
+
+        Auth::guard('sanctum')->forgetUser();
+
+        $this->withToken($token)
+            ->getJson('/api/v1/routers')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.public_id', $selectedRouter->public_id);
+
+        $this->withToken($token)
+            ->getJson('/api/v1/routers/'.$otherRouter->public_id)
+            ->assertForbidden();
     }
 
     public function test_admin_can_view_approve_and_reject_subscription_requests(): void
@@ -287,11 +408,11 @@ class MobileApiTest extends TestCase
 
         $networkAdmin = User::factory()->create();
         $networkAdmin->assignRole('network-admin');
-        $this->grantSubscription($networkAdmin);
 
         $assignedRouter = Router::factory()->create();
         $otherRouter = Router::factory()->create();
         $networkAdmin->routers()->attach($assignedRouter);
+        $this->grantSubscription($networkAdmin, router: $assignedRouter);
 
         $token = $networkAdmin->createToken('phpunit', ['*'])->plainTextToken;
 
@@ -609,6 +730,367 @@ class MobileApiTest extends TestCase
         $this->travelBack();
     }
 
+    public function test_overview_revenue_sums_provisioned_voucher_plan_prices_by_visible_router(): void
+    {
+        $admin = User::factory()->create();
+        $admin->assignRole('super-admin');
+        $this->grantSubscription($admin);
+
+        $manager = User::factory()->create();
+        $manager->assignRole('network-admin');
+        $this->grantSubscription($manager);
+
+        $assignedRouter = Router::factory()->create();
+        $otherRouter = Router::factory()->create();
+        $manager->routers()->attach($assignedRouter);
+
+        $assignedPlan = Plan::factory()->create([
+            'router_id' => $assignedRouter->id,
+            'price' => 1500,
+            'currency' => 'NGN',
+        ]);
+        $otherPlan = Plan::factory()->create([
+            'router_id' => $otherRouter->id,
+            'price' => 2500,
+            'currency' => 'NGN',
+        ]);
+        $pendingPlan = Plan::factory()->create([
+            'router_id' => $assignedRouter->id,
+            'price' => 9999,
+            'currency' => 'NGN',
+        ]);
+
+        Voucher::factory()->create([
+            'router_id' => $assignedRouter->id,
+            'plan_id' => $assignedPlan->id,
+            'provisioning_status' => 'provisioned',
+        ]);
+        Voucher::factory()->create([
+            'router_id' => $otherRouter->id,
+            'plan_id' => $otherPlan->id,
+            'provisioning_status' => 'provisioned',
+        ]);
+        Voucher::factory()->create([
+            'router_id' => $assignedRouter->id,
+            'plan_id' => $pendingPlan->id,
+            'provisioning_status' => 'pending',
+        ]);
+
+        Transaction::factory()->create([
+            'router_id' => $assignedRouter->id,
+            'plan_id' => $assignedPlan->id,
+            'currency' => 'NGN',
+            'amount' => 7777,
+            'status' => TransactionStatus::Paid->value,
+        ]);
+
+        $this->withToken($admin->createToken('phpunit', ['*'])->plainTextToken)
+            ->getJson('/api/v1/reports')
+            ->assertOk()
+            ->assertJsonPath('data.revenue.period', 'all')
+            ->assertJsonPath('data.revenue.total_amount', 4000)
+            ->assertJsonPath('data.revenue.voucher_count', 2)
+            ->assertJsonPath('data.revenue.by_currency.0.vouchers', 2);
+
+        Auth::guard('sanctum')->forgetUser();
+
+        $this->withToken($manager->createToken('phpunit', ['*'])->plainTextToken)
+            ->getJson('/api/v1/reports')
+            ->assertOk()
+            ->assertJsonPath('data.revenue.total_amount', 1500)
+            ->assertJsonPath('data.revenue.voucher_count', 1);
+    }
+
+    public function test_report_router_filter_scopes_vouchers_and_revenue(): void
+    {
+        $admin = User::factory()->create();
+        $admin->assignRole('super-admin');
+        $this->grantSubscription($admin);
+
+        $manager = User::factory()->create();
+        $manager->assignRole('network-admin');
+        $this->grantSubscription($manager);
+
+        $assignedRouter = Router::factory()->create();
+        $otherRouter = Router::factory()->create();
+        $manager->routers()->attach($assignedRouter);
+
+        $assignedPlan = Plan::factory()->create([
+            'router_id' => $assignedRouter->id,
+            'price' => 1500,
+            'currency' => 'NGN',
+        ]);
+        $otherPlan = Plan::factory()->create([
+            'router_id' => $otherRouter->id,
+            'price' => 2500,
+            'currency' => 'NGN',
+        ]);
+        $pendingPlan = Plan::factory()->create([
+            'router_id' => $assignedRouter->id,
+            'price' => 9999,
+            'currency' => 'NGN',
+        ]);
+
+        Voucher::factory()->create([
+            'router_id' => $assignedRouter->id,
+            'plan_id' => $assignedPlan->id,
+            'provisioning_status' => 'provisioned',
+        ]);
+        Voucher::factory()->create([
+            'router_id' => $otherRouter->id,
+            'plan_id' => $otherPlan->id,
+            'provisioning_status' => 'provisioned',
+        ]);
+
+        Transaction::factory()->create([
+            'router_id' => $assignedRouter->id,
+            'plan_id' => $assignedPlan->id,
+            'currency' => 'NGN',
+            'amount' => 1500,
+            'status' => TransactionStatus::Paid->value,
+        ]);
+        Transaction::factory()->create([
+            'router_id' => $otherRouter->id,
+            'plan_id' => $otherPlan->id,
+            'currency' => 'NGN',
+            'amount' => 2500,
+            'status' => TransactionStatus::Paid->value,
+        ]);
+        Voucher::factory()->create([
+            'router_id' => $assignedRouter->id,
+            'plan_id' => $pendingPlan->id,
+            'provisioning_status' => 'pending',
+        ]);
+
+        $adminToken = $admin->createToken('phpunit', ['*'])->plainTextToken;
+        $managerToken = $manager->createToken('phpunit', ['*'])->plainTextToken;
+
+        Auth::guard('sanctum')->forgetUser();
+
+        $this->withToken($adminToken)
+            ->getJson('/api/v1/reports/vouchers')
+            ->assertOk()
+            ->assertJsonPath('data.total', 3);
+
+        $this->withToken($adminToken)
+            ->getJson('/api/v1/reports/revenue')
+            ->assertOk()
+            ->assertJsonPath('data.total_amount', 4000)
+            ->assertJsonPath('data.voucher_count', 2);
+
+        $this->withToken($adminToken)
+            ->getJson('/api/v1/reports/vouchers?router='.$assignedRouter->public_id)
+            ->assertOk()
+            ->assertJsonPath('data.total', 2);
+
+        $this->withToken($adminToken)
+            ->getJson('/api/v1/reports/revenue?router='.$assignedRouter->public_id)
+            ->assertOk()
+            ->assertJsonPath('data.total_amount', 1500)
+            ->assertJsonPath('data.voucher_count', 1);
+
+        Auth::guard('sanctum')->forgetUser();
+
+        $this->withToken($managerToken)
+            ->getJson('/api/v1/reports/vouchers')
+            ->assertOk()
+            ->assertJsonPath('data.total', 2);
+
+        $this->withToken($managerToken)
+            ->getJson('/api/v1/reports/revenue')
+            ->assertOk()
+            ->assertJsonPath('data.total_amount', 1500)
+            ->assertJsonPath('data.voucher_count', 1);
+
+        $this->withToken($managerToken)
+            ->getJson('/api/v1/reports/vouchers?router='.$otherRouter->public_id)
+            ->assertNotFound();
+    }
+
+    public function test_push_tokens_can_be_registered_reassigned_and_removed(): void
+    {
+        $user = User::factory()->create();
+        $this->grantSubscription($user);
+        $token = 'ExponentPushToken[device-123]';
+
+        $this->withToken($user->createToken('phpunit', ['*'])->plainTextToken)
+            ->postJson('/api/v1/push-tokens', [
+                'token' => $token,
+                'platform' => 'android',
+                'device_name' => 'Pixel',
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.platform', 'android');
+
+        $this->assertDatabaseHas('push_tokens', [
+            'user_id' => $user->id,
+            'token' => $token,
+            'platform' => 'android',
+        ]);
+
+        $other = User::factory()->create();
+        $this->grantSubscription($other);
+        $otherToken = $other->createToken('phpunit', ['*'])->plainTextToken;
+
+        Auth::guard('sanctum')->forgetUser();
+
+        $this->withToken($otherToken)
+            ->postJson('/api/v1/push-tokens', [
+                'token' => $token,
+                'platform' => 'ios',
+            ])
+            ->assertCreated();
+
+        $this->assertDatabaseHas('push_tokens', [
+            'user_id' => $other->id,
+            'token' => $token,
+            'platform' => 'ios',
+        ]);
+
+        Auth::guard('sanctum')->forgetUser();
+
+        $this->withToken($user->createToken('phpunit', ['*'])->plainTextToken)
+            ->deleteJson('/api/v1/push-tokens', ['token' => $token])
+            ->assertOk()
+            ->assertJsonPath('data.deleted', 0);
+
+        $this->assertDatabaseHas('push_tokens', ['user_id' => $other->id, 'token' => $token]);
+
+        Auth::guard('sanctum')->forgetUser();
+
+        $this->withToken($otherToken)
+            ->deleteJson('/api/v1/push-tokens', ['token' => $token])
+            ->assertOk()
+            ->assertJsonPath('data.deleted', 1);
+
+        $this->assertDatabaseMissing('push_tokens', ['token' => $token]);
+    }
+
+    public function test_push_notification_service_sends_payload_and_prunes_invalid_tokens(): void
+    {
+        Http::fake([
+            'https://exp.host/*' => Http::response([
+                'data' => [
+                    'errors' => [[
+                        'code' => 'E_DEVICE_NOT_REGISTERED',
+                        'message' => 'Device not registered.',
+                        'details' => [
+                            'error' => 'DeviceNotRegistered',
+                            'expoPushToken' => 'ExponentPushToken[stale]',
+                        ],
+                    ]],
+                ],
+            ]),
+        ]);
+
+        $user = User::factory()->create();
+        $user->pushTokens()->create(['token' => 'ExponentPushToken[fresh]', 'platform' => 'ios']);
+        $user->pushTokens()->create(['token' => 'ExponentPushToken[stale]', 'platform' => 'android']);
+
+        app(PushNotificationService::class)->sendToUser(
+            $user,
+            'Voucher ready',
+            'Your voucher is provisioned.',
+            ['screen' => 'vouchers', 'kind' => 'voucher_provisioned'],
+        );
+
+        Http::assertSentCount(1);
+        Http::assertSent(function (ClientRequest $request): bool {
+            $messages = $request['messages'] ?? [];
+
+            return count($messages) === 2
+                && ($messages[0]['title'] ?? null) === 'Voucher ready'
+                && ($messages[0]['data']['screen'] ?? null) === 'vouchers';
+        });
+
+        $this->assertDatabaseHas('push_tokens', ['token' => 'ExponentPushToken[fresh]']);
+        $this->assertDatabaseMissing('push_tokens', ['token' => 'ExponentPushToken[stale]']);
+    }
+
+    public function test_notifications_are_scoped_and_can_be_marked_read(): void
+    {
+        $user = User::factory()->create();
+        $this->grantSubscription($user);
+        $other = User::factory()->create();
+        $this->grantSubscription($other);
+
+        $user->notify(new NetVouchNotification('First alert', 'First body', 'subscription_activated', [
+            'screen' => 'subscription',
+        ]));
+        $user->notify(new NetVouchNotification('Second alert', 'Second body', 'voucher_provisioned'));
+        $other->notify(new NetVouchNotification('Private alert', 'Other body'));
+
+        $token = $user->createToken('phpunit', ['*'])->plainTextToken;
+
+        $this->withToken($token)
+            ->getJson('/api/v1/notifications')
+            ->assertOk()
+            ->assertJsonPath('meta.total', 2)
+            ->assertJsonPath('meta.unread', 2)
+            ->assertJsonFragment(['title' => 'First alert'])
+            ->assertJsonFragment(['title' => 'Second alert'])
+            ->assertJsonMissing(['title' => 'Private alert']);
+
+        $this->withToken($token)
+            ->getJson('/api/v1/notifications/unread-count')
+            ->assertOk()
+            ->assertJsonPath('data.count', 2);
+
+        $notificationId = (string) $user->notifications()->first()->id;
+
+        $this->withToken($token)
+            ->postJson("/api/v1/notifications/{$notificationId}/read")
+            ->assertOk()
+            ->assertJsonPath('data.is_read', true);
+
+        $this->withToken($token)
+            ->getJson('/api/v1/notifications/unread-count')
+            ->assertOk()
+            ->assertJsonPath('data.count', 1);
+
+        $this->withToken($token)
+            ->postJson('/api/v1/notifications/read-all')
+            ->assertOk()
+            ->assertJsonPath('data.updated', 1);
+
+        $this->withToken($token)
+            ->getJson('/api/v1/notifications/unread-count')
+            ->assertOk()
+            ->assertJsonPath('data.count', 0);
+
+        Auth::guard('sanctum')->forgetUser();
+
+        $this->withToken($other->createToken('phpunit', ['*'])->plainTextToken)
+            ->postJson("/api/v1/notifications/{$notificationId}/read")
+            ->assertNotFound();
+    }
+
+    public function test_notification_preference_is_persisted_and_exposed_on_me(): void
+    {
+        $user = User::factory()->create();
+        $token = $user->createToken('phpunit', ['*'])->plainTextToken;
+
+        $this->withToken($token)
+            ->getJson('/api/v1/me')
+            ->assertOk()
+            ->assertJsonPath('data.notifications_enabled', true);
+
+        $this->withToken($token)
+            ->putJson('/api/v1/notifications/preferences', ['enabled' => false])
+            ->assertOk()
+            ->assertJsonPath('data.notifications_enabled', false);
+
+        $this->assertDatabaseHas('users', [
+            'id' => $user->id,
+            'notifications_enabled' => false,
+        ]);
+
+        $this->withToken($token)
+            ->getJson('/api/v1/me')
+            ->assertOk()
+            ->assertJsonPath('data.notifications_enabled', false);
+    }
+
     public function test_voucher_generation_show_live_usage_and_unsupported_fields(): void
     {
         Queue::fake();
@@ -705,7 +1187,7 @@ class MobileApiTest extends TestCase
         $pending = Voucher::factory()->count(2)->create([
             'router_id' => $router->id,
             'plan_id' => $plan->id,
-            'lifecycle_status' => 'pending',
+            'lifecycle_status' => 'available',
             'provisioning_status' => 'pending',
         ]);
 
@@ -748,11 +1230,11 @@ class MobileApiTest extends TestCase
 
         $networkAdmin = User::factory()->create();
         $networkAdmin->assignRole('network-admin');
-        $this->grantSubscription($networkAdmin);
 
         $assignedRouter = Router::factory()->create();
         $otherRouter = Router::factory()->create();
         $networkAdmin->routers()->attach($assignedRouter);
+        $this->grantSubscription($networkAdmin, router: $assignedRouter);
 
         $assignedPlan = Plan::factory()->create(['router_id' => $assignedRouter->id]);
         $otherPlan = Plan::factory()->create(['router_id' => $otherRouter->id]);
@@ -827,32 +1309,43 @@ class MobileApiTest extends TestCase
         ]);
     }
 
-    public function test_revenue_reports_only_paid_transactions(): void
+    public function test_revenue_report_uses_provisioned_vouchers_not_transactions(): void
     {
         $user = User::factory()->create();
         $user->assignRole('super-admin');
 
         $router = Router::factory()->create();
+        $plan = Plan::factory()->create([
+            'router_id' => $router->id,
+            'price' => 1500,
+            'currency' => 'NGN',
+        ]);
         $token = $user->createToken('phpunit', ['*'])->plainTextToken;
 
+        Voucher::factory()->create([
+            'router_id' => $router->id,
+            'plan_id' => $plan->id,
+            'provisioning_status' => 'provisioned',
+        ]);
+        Voucher::factory()->create([
+            'router_id' => $router->id,
+            'plan_id' => $plan->id,
+            'provisioning_status' => 'pending',
+        ]);
+
+        // Paid transactions are not the revenue source for the Revenue tab.
         Transaction::factory()->create([
             'router_id' => $router->id,
             'status' => TransactionStatus::Paid->value,
-            'amount' => 1500,
-            'currency' => 'NGN',
-            'paid_at' => now(),
-        ]);
-        Transaction::factory()->create([
-            'router_id' => $router->id,
-            'status' => TransactionStatus::Pending,
             'amount' => 9000,
             'currency' => 'NGN',
+            'paid_at' => now(),
         ]);
 
         $this->withToken($token)
             ->getJson('/api/v1/reports/revenue')
             ->assertOk()
-            ->assertJsonPath('data.transaction_count', 1)
+            ->assertJsonPath('data.voucher_count', 1)
             ->assertJsonPath('data.total_amount', 1500);
     }
 }

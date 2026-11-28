@@ -62,12 +62,6 @@ class VoucherProvisioningService
         ];
 
         try {
-            if (! $voucher->canBeProvisioned()) {
-                throw RouterProbeException::configuration(
-                    'This voucher is no longer eligible for provisioning because it is expired, exhausted, or not active.'
-                );
-            }
-
             $hotspotProfile = $voucher->hotspot_profile;
             if (blank($hotspotProfile)) {
                 $hotspotProfile = RouterPlanProfile::query()
@@ -96,6 +90,12 @@ class VoucherProvisioningService
 
             if (($voucher->upload_speed_kbps === null) !== ($voucher->download_speed_kbps === null)) {
                 throw RouterProbeException::configuration('The voucher must have both upload and download limits, or neither.');
+            }
+
+            if (! $voucher->canBeProvisioned()) {
+                throw RouterProbeException::configuration(
+                    'This voucher is no longer eligible for provisioning because it is expired, exhausted, or not active.'
+                );
             }
 
             $routerProfiles = $this->gateway->hotspotUserProfiles($router, $correlationId);
@@ -225,8 +225,11 @@ class VoucherProvisioningService
                 'last_synced_at' => Carbon::now(),
             ]);
 
-            if ($voucher->lifecycle_status === VoucherLifecycleStatus::Pending) {
-                $voucher->update(['lifecycle_status' => VoucherLifecycleStatus::Active]);
+            if (in_array($voucher->lifecycle_status, [
+                VoucherLifecycleStatus::Available,
+                VoucherLifecycleStatus::Pending,
+            ], true)) {
+                $voucher->update(['lifecycle_status' => VoucherLifecycleStatus::Available]);
             }
 
             $this->audit->record('voucher.provisioned', $voucher, actor: auth()->user(), correlationId: $correlationId);

@@ -27,6 +27,7 @@ class UserResource extends JsonResource
             'has_active_subscription' => $this->hasActiveSubscription(),
             'active_subscription' => $active !== null ? new SubscriptionResource($active) : null,
             'must_change_password' => (bool) $this->must_change_password,
+            'notifications_enabled' => (bool) $this->notifications_enabled,
             'last_login_at' => $this->last_login_at?->toIso8601String(),
             'created_at' => $this->created_at?->toIso8601String(),
         ];

@@ -42,4 +42,9 @@ return [
         'webhook_secret' => env('PAYSTACK_WEBHOOK_SECRET'),
     ],
 
+    'expo' => [
+        'base_url' => env('EXPO_PUSH_API_URL', 'https://exp.host/--/api/v2/push'),
+        'access_token' => env('EXPO_ACCESS_TOKEN'),
+    ],
+
 ];

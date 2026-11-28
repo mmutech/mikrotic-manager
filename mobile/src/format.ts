@@ -70,11 +70,11 @@ export function formatDate(value?: string | null): string {
 export function statusTone(status?: string | null): 'success' | 'warning' | 'danger' | 'neutral' {
   const normalized = (status ?? '').toLowerCase();
 
-  if (['active', 'online', 'provisioned', 'succeeded', 'paid', 'fulfilled'].includes(normalized)) {
+  if (['available', 'active', 'connected', 'online', 'provisioned', 'succeeded', 'paid', 'fulfilled'].includes(normalized)) {
     return 'success';
   }
 
-  if (['pending', 'queued', 'running', 'retrying', 'expiring', 'disabling'].includes(normalized)) {
+  if (['pending', 'queued', 'running', 'retrying', 'expiring', 'exhausted', 'disabling', 'unknown'].includes(normalized)) {
     return 'warning';
   }
 
@@ -83,4 +83,18 @@ export function statusTone(status?: string | null): 'success' | 'warning' | 'dan
   }
 
   return 'neutral';
+}
+
+export function connectionLabel(status?: string | null): string {
+  const normalized = (status ?? '').toLowerCase();
+
+  if (normalized === 'connected') {
+    return 'Connected';
+  }
+
+  if (normalized === 'idle' || normalized === 'disconnected') {
+    return 'Disconnected';
+  }
+
+  return 'Unknown';
 }

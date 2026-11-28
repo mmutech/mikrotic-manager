@@ -3,6 +3,7 @@
 namespace Tests\Feature\Subscriptions;
 
 use App\Enums\SubscriptionType;
+use App\Models\Router;
 use App\Models\Subscription;
 use App\Models\User;
 use App\Services\SubscriptionPricingService;
@@ -104,6 +105,38 @@ class SubscriptionServiceTest extends TestCase
         $this->assertSame('expired', $current->fresh()->status);
     }
 
+    public function test_activating_one_router_keeps_other_router_subscriptions_active(): void
+    {
+        $actor = User::factory()->create();
+        $actor->assignRole('super-admin');
+        $target = User::factory()->create();
+        $target->assignRole('network-admin');
+        $firstRouter = Router::factory()->create();
+        $secondRouter = Router::factory()->create();
+        $first = Subscription::factory()->create([
+            'user_id' => $target->id,
+            'router_id' => $firstRouter->id,
+            'expires_at' => now()->addDays(10),
+        ]);
+        $second = Subscription::factory()->create([
+            'user_id' => $target->id,
+            'router_id' => $secondRouter->id,
+            'expires_at' => now()->addDays(5),
+        ]);
+
+        $this->actingAs($actor);
+        $new = app(SubscriptionService::class)->activate(
+            $target,
+            SubscriptionType::Monthly,
+            router: $firstRouter,
+        );
+
+        $this->assertSame($firstRouter->id, $new->router_id);
+        $this->assertSame('expired', $first->fresh()->status);
+        $this->assertSame('active', $second->fresh()->status);
+        $this->assertTrue($target->fresh()->hasActiveSubscription($secondRouter));
+    }
+
     public function test_activation_approves_pending_requests(): void
     {
         $actor = User::factory()->create();
@@ -116,6 +149,34 @@ class SubscriptionServiceTest extends TestCase
         app(SubscriptionService::class)->activate($target);
 
         $this->assertSame('approved', $pending->fresh()->status);
+    }
+
+    public function test_activation_approves_only_requests_for_the_same_router(): void
+    {
+        $actor = User::factory()->create();
+        $actor->assignRole('super-admin');
+        $target = User::factory()->create();
+        $target->assignRole('network-admin');
+        $firstRouter = Router::factory()->create();
+        $otherRouter = Router::factory()->create();
+        $first = Subscription::factory()->pending()->create([
+            'user_id' => $target->id,
+            'router_id' => $firstRouter->id,
+        ]);
+        $other = Subscription::factory()->pending()->create([
+            'user_id' => $target->id,
+            'router_id' => $otherRouter->id,
+        ]);
+
+        $this->actingAs($actor);
+        app(SubscriptionService::class)->activate(
+            $target,
+            SubscriptionType::Monthly,
+            router: $firstRouter,
+        );
+
+        $this->assertSame('approved', $first->fresh()->status);
+        $this->assertSame('pending', $other->fresh()->status);
     }
 
     public function test_super_admin_can_deactivate(): void

@@ -268,7 +268,7 @@ class VoucherProvisioningTest extends TestCase
         Livewire::test('pages::vouchers.show', ['voucher' => $voucher])
             ->call('provision')
             ->assertSet('provisioningDialog', 'alert')
-            ->assertSee('Only active or pending vouchers that have not expired or been exhausted can be provisioned.');
+            ->assertSee('Only available, active, or pending vouchers that have not expired or been exhausted can be provisioned.');
 
         Bus::assertNotDispatched(ProvisionVoucherJob::class);
         $this->assertDatabaseHas('vouchers', [
@@ -383,7 +383,7 @@ class VoucherProvisioningTest extends TestCase
         $this->assertSame($voucher->username, $voucher->fresh()->plainPassword());
         $this->assertDatabaseHas('vouchers', [
             'id' => $voucher->getKey(),
-            'lifecycle_status' => 'active',
+            'lifecycle_status' => 'available',
             'provisioning_status' => 'provisioned',
         ]);
         $this->assertDatabaseHas('audit_logs', [
@@ -636,6 +636,8 @@ class VoucherProvisioningTest extends TestCase
         $this->createValiditySyncService($router, $client)->sync();
 
         $voucher = $voucher->fresh();
+        $this->assertSame(VoucherLifecycleStatus::Active, $voucher->lifecycle_status);
+        $this->assertNotNull($voucher->activated_at);
         $this->assertNotNull($voucher->first_used_at);
         $this->assertTrue(
             $voucher->expires_at->equalTo($voucher->first_used_at->copy()->addSeconds(3600))
@@ -661,6 +663,88 @@ class VoucherProvisioningTest extends TestCase
 
         $this->assertNull($voucher->fresh()->first_used_at);
         $this->assertNull($voucher->fresh()->expires_at);
+    }
+
+    public function test_it_marks_a_voucher_exhausted_when_its_time_allowance_is_consumed(): void
+    {
+        $router = Router::factory()->create();
+        $voucher = $this->createProvisionedVoucher($router, [
+            'first_used_at' => now()->subHour(),
+            'expires_at' => now()->addHour(),
+            'time_allowance_seconds' => 7200,
+            'time_used_seconds' => 0,
+            'data_allowance_bytes' => null,
+        ]);
+        $client = $this->createMock(Client::class);
+        $client->expects($this->exactly(2))
+            ->method('get')
+            ->willReturnCallback(function (string $endpoint, array $params = []) use ($voucher): array {
+                if ($endpoint === '/rest/ip/hotspot/active') {
+                    return [[
+                        '.id' => '*1',
+                        'user' => $voucher->username,
+                        'uptime' => '2:00:00',
+                        'bytes-in' => '600',
+                        'bytes-out' => '400',
+                    ]];
+                }
+
+                return [['.id' => '*5', 'name' => $voucher->username, 'disabled' => 'false']];
+            });
+        $deleteRequests = [];
+        $client->expects($this->exactly(2))
+            ->method('delete')
+            ->willReturnCallback(function (string $endpoint) use (&$deleteRequests): array {
+                $deleteRequests[] = $endpoint;
+
+                return [];
+            });
+
+        $this->createValiditySyncService($router, $client)->sync();
+
+        $voucher = $voucher->fresh();
+        $this->assertSame(VoucherLifecycleStatus::Exhausted, $voucher->lifecycle_status);
+        $this->assertSame(7200, (int) $voucher->time_used_seconds);
+        $this->assertSame(1000, (int) $voucher->used_bytes);
+        $this->assertSame(ProvisioningStatus::Removed, $voucher->provisioning_status);
+        $this->assertSame(['/rest/ip/hotspot/active/*1', '/rest/ip/hotspot/user/*5'], $deleteRequests);
+    }
+
+    public function test_a_disconnect_only_changes_the_connection_state_not_the_lifecycle(): void
+    {
+        $router = Router::factory()->create();
+        $voucher = $this->createProvisionedVoucher($router, [
+            'validity_seconds' => 3600,
+            'first_used_at' => null,
+            'expires_at' => null,
+            'time_allowance_seconds' => 7200,
+        ]);
+        $client = $this->createMock(Client::class);
+        $client->expects($this->exactly(2))
+            ->method('get')
+            ->with('/rest/ip/hotspot/active')
+            ->willReturnOnConsecutiveCalls(
+                [['.id' => '*1', 'user' => $voucher->username, 'uptime' => '0:30:00']],
+                [],
+            );
+        $client->expects($this->never())->method('delete');
+        $connections = $this->createMock(RouterConnectionFactory::class);
+        $connections->expects($this->exactly(2))->method('make')->willReturn($client);
+        $service = new VoucherValiditySyncService(
+            $connections,
+            $this->createMock(RouterApiRecorder::class),
+            app(AuditLogger::class),
+        );
+
+        $service->sync();
+
+        $this->assertSame(VoucherLifecycleStatus::Active, $voucher->fresh()->lifecycle_status);
+        $this->assertSame(1800, (int) $voucher->fresh()->time_used_seconds);
+
+        $service->sync();
+
+        $this->assertSame(VoucherLifecycleStatus::Active, $voucher->fresh()->lifecycle_status);
+        $this->assertSame(1800, (int) $voucher->fresh()->time_used_seconds);
     }
 
     public function test_it_removes_expired_router_sessions_and_users_before_marking_voucher_removed(): void
@@ -852,6 +936,7 @@ class VoucherProvisioningTest extends TestCase
             'router_id' => $router->getKey(),
             'plan_id' => $plan->getKey(),
             'hotspot_profile' => 'default',
+            'lifecycle_status' => VoucherLifecycleStatus::Available->value,
             'time_allowance_seconds' => 1800,
             'upload_speed_kbps' => 512,
             'download_speed_kbps' => 2048,
@@ -1093,7 +1178,7 @@ class VoucherProvisioningTest extends TestCase
                 RouterErrorCategory::Configuration,
                 $this->isType('string'),
                 null,
-                [],
+                ['name' => $voucher->username],
                 [],
                 $this->isType('string'),
             );

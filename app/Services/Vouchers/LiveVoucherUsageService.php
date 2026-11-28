@@ -3,6 +3,7 @@
 namespace App\Services\Vouchers;
 
 use App\Contracts\RouterGateway;
+use App\Enums\VoucherConnectionStatus;
 use App\Models\Router;
 use App\Models\Voucher;
 use App\Support\CorrelationContext;
@@ -20,7 +21,7 @@ final class LiveVoucherUsageService
      * Read active RouterOS sessions once per router and map them to the vouchers.
      *
      * @param  Collection<int, Voucher>  $vouchers
-     * @return Collection<int|string, array{status: string, duration: string, consumption: string}>
+     * @return Collection<int|string, array{status: string, connection_status: string, connection_label: string, duration: string, consumption: string}>
      */
     public function forVouchers(Collection $vouchers): Collection
     {
@@ -39,7 +40,7 @@ final class LiveVoucherUsageService
     }
 
     /**
-     * @return array{status: string, duration: string, consumption: string}
+     * @return array{status: string, connection_status: string, connection_label: string, duration: string, consumption: string}
      */
     public function forVoucher(Voucher $voucher): array
     {
@@ -63,7 +64,7 @@ final class LiveVoucherUsageService
 
     /**
      * @param  Collection<int, array<string, mixed>>|null  $sessions
-     * @return array{status: string, duration: string, consumption: string}
+     * @return array{status: string, connection_status: string, connection_label: string, duration: string, consumption: string}
      */
     private function usageFor(Voucher $voucher, ?Collection $sessions): array
     {
@@ -72,6 +73,7 @@ final class LiveVoucherUsageService
             // on the voucher instead of leaving the screen blank.
             return [
                 'status' => 'stored',
+                ...$this->connectionFields('stored'),
                 'duration' => Voucher::formatDuration((int) ($voucher->time_used_seconds ?? 0)),
                 'consumption' => Voucher::formatBytes((int) ($voucher->used_bytes ?? 0)),
             ];
@@ -84,6 +86,7 @@ final class LiveVoucherUsageService
         if ($session === null) {
             return [
                 'status' => 'idle',
+                ...$this->connectionFields('idle'),
                 'duration' => 'Not connected',
                 'consumption' => 'Not connected',
             ];
@@ -91,8 +94,22 @@ final class LiveVoucherUsageService
 
         return [
             'status' => 'connected',
+            ...$this->connectionFields('connected'),
             'duration' => Voucher::formatDuration((int) ($session['connected_seconds'] ?? 0)),
             'consumption' => Voucher::formatBytes((int) ($session['total_bytes'] ?? 0)),
+        ];
+    }
+
+    /**
+     * @return array{connection_status: string, connection_label: string}
+     */
+    private function connectionFields(string $status): array
+    {
+        $connection = VoucherConnectionStatus::fromLiveStatus($status);
+
+        return [
+            'connection_status' => $connection->value,
+            'connection_label' => $connection->label(),
         ];
     }
 }
