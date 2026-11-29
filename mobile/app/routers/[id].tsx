@@ -19,7 +19,9 @@ import {
   Screen,
   Section,
 } from '@/src/components/ui';
+import { PaginatedList } from '@/src/components/PaginatedList';
 import { useAction } from '@/src/hooks/useAction';
+import { useLocalPagination } from '@/src/hooks/useLocalPagination';
 import { useResource } from '@/src/hooks/useResource';
 import { formatDate, statusTone } from '@/src/format';
 import type { HotspotProfile } from '@/src/types';
@@ -36,6 +38,21 @@ export default function RouterDetailScreen() {
   );
   const router = resource.data;
   const meta = router?.meta;
+  const healthRows = (meta?.recent_health_checks ?? []).map((check) => ({
+    key: String(check.id),
+    check,
+  }));
+  const jobRows = (meta?.pending_jobs ?? []).map((job) => ({
+    key: String(job.id),
+    job,
+  }));
+  const profileRows = (profiles.data ?? []).map((profile) => ({
+    key: profile.name,
+    profile,
+  }));
+  const healthPage = useLocalPagination(healthRows, 10);
+  const jobPage = useLocalPagination(jobRows, 10);
+  const profilePage = useLocalPagination(profileRows, 10);
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmTestOpen, setConfirmTestOpen] = useState(false);
 
@@ -100,15 +117,28 @@ export default function RouterDetailScreen() {
 
           <Section title="Recent health checks">
             <Card>
-              {meta?.recent_health_checks?.length ? (
-                meta.recent_health_checks.map((check, index) => (
-                  <ListRow
-                    key={String(check.id)}
-                    title={check.status_label ?? check.status ?? 'Check'}
-                    subtitle={`${formatDate(check.checked_at)} · ${check.identity ?? 'no identity'}`}
-                    trailing={<Badge label={check.status ?? 'unknown'} tone={statusTone(check.status)} />}
-                  />
-                ))
+              {healthRows.length ? (
+                <PaginatedList
+                  items={healthPage.items}
+                  keyExtractor={(row) => row.key}
+                  renderItem={({ item }) => (
+                    <ListRow
+                      title={item.check.status_label ?? item.check.status ?? 'Check'}
+                      subtitle={`${formatDate(item.check.checked_at)} · ${item.check.identity ?? 'no identity'}`}
+                      trailing={<Badge label={item.check.status ?? 'unknown'} tone={statusTone(item.check.status)} />}
+                    />
+                  )}
+                  loading={false}
+                  loadingMore={false}
+                  error={null}
+                  hasMore={healthPage.hasMore}
+                  onLoadMore={healthPage.loadMore}
+                  onReload={() => void resource.reload()}
+                  scrollEnabled={false}
+                  enableRefresh={false}
+                  showEndOfList={false}
+                  contentContainerStyle={{ paddingBottom: 0 }}
+                />
               ) : (
                 <NoRows text="No health checks recorded yet." />
               )}
@@ -117,15 +147,28 @@ export default function RouterDetailScreen() {
 
           <Section title="Pending jobs">
             <Card>
-              {meta?.pending_jobs?.length ? (
-                meta.pending_jobs.map((job) => (
-                  <ListRow
-                    key={String(job.id)}
-                    title={job.type.replaceAll('_', ' ')}
-                    subtitle={`Attempt ${job.attempts ?? 0}/${job.max_attempts ?? 0} · ${formatDate(job.created_at)}`}
-                    trailing={<Badge label={job.status} tone={statusTone(job.status)} />}
-                  />
-                ))
+              {jobRows.length ? (
+                <PaginatedList
+                  items={jobPage.items}
+                  keyExtractor={(row) => row.key}
+                  renderItem={({ item }) => (
+                    <ListRow
+                      title={item.job.type.replaceAll('_', ' ')}
+                      subtitle={`Attempt ${item.job.attempts ?? 0}/${item.job.max_attempts ?? 0} · ${formatDate(item.job.created_at)}`}
+                      trailing={<Badge label={item.job.status} tone={statusTone(item.job.status)} />}
+                    />
+                  )}
+                  loading={false}
+                  loadingMore={false}
+                  error={null}
+                  hasMore={jobPage.hasMore}
+                  onLoadMore={jobPage.loadMore}
+                  onReload={() => void resource.reload()}
+                  scrollEnabled={false}
+                  enableRefresh={false}
+                  showEndOfList={false}
+                  contentContainerStyle={{ paddingBottom: 0 }}
+                />
               ) : (
                 <NoRows text="No pending RouterOS jobs." />
               )}
@@ -145,15 +188,32 @@ export default function RouterDetailScreen() {
             }>
             <Card>
               {profiles.error ? <ErrorState message={profiles.error.message} onRetry={() => void profiles.reload()} /> : null}
-              {profiles.data?.length ? (
-                profiles.data.map((profile: HotspotProfile) => (
-                  <ListRow
-                    key={profile.name}
-                    title={profile.name}
-                    subtitle={profile.rate_limit ?? 'No rate limit'}
-                    trailing={<Badge label={`${profile.upload_speed_kbps ?? '—'}/${profile.download_speed_kbps ?? '—'} kb`} />}
-                  />
-                ))
+              {profileRows.length ? (
+                <PaginatedList
+                  items={profilePage.items}
+                  keyExtractor={(row) => row.key}
+                  renderItem={({ item }) => {
+                    const profile: HotspotProfile = item.profile;
+
+                    return (
+                      <ListRow
+                        title={profile.name}
+                        subtitle={profile.rate_limit ?? 'No rate limit'}
+                        trailing={<Badge label={`${profile.upload_speed_kbps ?? '—'}/${profile.download_speed_kbps ?? '—'} kb`} />}
+                      />
+                    );
+                  }}
+                  loading={false}
+                  loadingMore={false}
+                  error={null}
+                  hasMore={profilePage.hasMore}
+                  onLoadMore={profilePage.loadMore}
+                  onReload={() => void profiles.reload()}
+                  scrollEnabled={false}
+                  enableRefresh={false}
+                  showEndOfList={false}
+                  contentContainerStyle={{ paddingBottom: 0 }}
+                />
               ) : profiles.data ? (
                 <NoRows text="No HotSpot profiles found on this router." />
               ) : null}

@@ -59,6 +59,21 @@ class Subscription extends Model
         return $this->status === 'active' && $this->expires_at !== null && $this->expires_at->isFuture();
     }
 
+    /**
+     * An active subscription enters its renewal window in the final days
+     * before expiry. Users may request a renewal during this window.
+     */
+    public function isExpiringSoon(): bool
+    {
+        if (! $this->isActive()) {
+            return false;
+        }
+
+        $windowDays = max(0, (int) config('mmutech.subscription.renewal_window_days', 7));
+
+        return $this->expires_at->lte(now()->addDays($windowDays));
+    }
+
     public function typeLabel(): string
     {
         return $this->type->label();

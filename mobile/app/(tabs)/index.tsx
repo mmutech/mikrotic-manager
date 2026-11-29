@@ -29,6 +29,7 @@ const STATS_PERIODS: Array<{ label: string; value: VoucherStatsPeriod }> = [
   { label: 'Today', value: 'today' },
   { label: 'This Week', value: 'week' },
   { label: 'This Month', value: 'month' },
+  { label: 'Last Month', value: 'last_month' },
 ];
 
 export default function HomeScreen() {
@@ -50,6 +51,11 @@ export default function HomeScreen() {
   const subscriptionLocked =
     (reportsAllowed && overview.error?.code === 'subscription_inactive')
     || (salesAgent && voucherStats.error?.code === 'subscription_inactive');
+  const subscriptionRouters = subscription.data?.routers ?? [];
+  const subscriptionHasExpiredRouter = subscriptionRouters.some((item) => item.status === 'needs_renewal');
+  const subscriptionExpiringSoon = subscriptionRouters.some(
+    (item) => item.expiring_soon || item.status === 'expiring_soon',
+  );
   const data = overview.data;
 
   return (
@@ -199,8 +205,28 @@ export default function HomeScreen() {
           {subscription.data ? (
             <>
               <Badge
-                label={subscription.data.has_active_subscription ? 'Active' : subscription.data.pending ? 'Pending' : 'Needs renewal'}
-                tone={statusTone(subscription.data.has_active_subscription ? 'active' : subscription.data.pending ? 'pending' : 'expired')}
+                label={
+                  subscriptionHasExpiredRouter
+                    ? subscription.data.has_active_subscription
+                      ? 'Partially active'
+                      : 'Needs renewal'
+                    : subscriptionExpiringSoon
+                      ? 'Expiring soon'
+                      : subscription.data.has_active_subscription
+                        ? 'Active'
+                        : 'Pending'
+                }
+                tone={
+                  statusTone(
+                    subscriptionHasExpiredRouter
+                      ? 'expired'
+                      : subscriptionExpiringSoon
+                        ? 'expiring'
+                        : subscription.data.has_active_subscription
+                          ? 'active'
+                          : 'pending',
+                  )
+                }
               />
               <View style={{ height: 10 }} />
               <InfoLine label="Requires subscription" value={subscription.data.requires_subscription ? 'Yes' : 'No'} />
@@ -209,13 +235,17 @@ export default function HomeScreen() {
                 label="Expires"
                 value={subscription.data.active?.expires_at ? formatDate(subscription.data.active.expires_at) : '—'}
               />
+              <InfoLine
+                label="Routers ready to renew"
+                value={String(subscriptionRouters.filter((item) => item.can_request).length)}
+              />
               <InfoLine label="History entries" value={String(subscription.data.history.length)} />
-              {!subscription.data.requires_subscription || subscription.data.has_active_subscription ? null : (
+              {!subscription.data.requires_subscription ||
+              !subscriptionRouters.some((item) => item.can_request) ? null : (
                 <View style={{ marginTop: 12 }}>
                   <Button
-                    label={subscription.data.pending ? 'Request already pending' : 'Request renewal'}
+                    label="Request renewal"
                     variant="secondary"
-                    disabled={subscription.data.pending}
                     onPress={() => router.push('/subscription')}
                   />
                 </View>

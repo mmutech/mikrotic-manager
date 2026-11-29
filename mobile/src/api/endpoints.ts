@@ -49,6 +49,12 @@ export interface GenerateVouchersInput {
 
 export interface ActivateSubscriptionInput {
   type: string;
+  router_id?: Identifier;
+}
+
+export interface SubscriptionActionInput {
+  subscription_id?: Identifier;
+  router_id?: Identifier;
 }
 
 export interface RequestSubscriptionInput {
@@ -59,6 +65,12 @@ export interface RequestSubscriptionInput {
 export interface UpdateSubscriptionPricesInput {
   monthly: number | string;
   yearly: number | string;
+}
+
+export interface UpdatePasswordInput {
+  current_password: string;
+  password: string;
+  password_confirmation: string;
 }
 
 export interface RegisterPushTokenInput {
@@ -92,6 +104,14 @@ export const api = {
     },
     me(): Promise<User> {
       return apiClient.data<User>('/me');
+    },
+    async updatePassword(input: UpdatePasswordInput): Promise<User> {
+      const result = await apiClient.data<{ user: User }>('/me/password', {
+        method: 'PUT',
+        body: input,
+      });
+
+      return result.user;
     },
     logout(): Promise<void> {
       return apiClient.data<void>('/logout', { method: 'POST' });
@@ -166,14 +186,16 @@ export const api = {
         body: input,
       });
     },
-    approve(id: Identifier): Promise<{ subscription: Subscription }> {
+    approve(id: Identifier, input: SubscriptionActionInput = {}): Promise<{ subscription: Subscription }> {
       return apiClient.data<{ subscription: Subscription }>(`/subscriptions/${segment(id)}/approve`, {
         method: 'POST',
+        body: input,
       });
     },
-    reject(id: Identifier): Promise<{ rejected: number }> {
+    reject(id: Identifier, input: SubscriptionActionInput = {}): Promise<{ rejected: number }> {
       return apiClient.data<{ rejected: number }>(`/subscriptions/${segment(id)}/reject`, {
         method: 'POST',
+        body: input,
       });
     },
     async show(id: Identifier): Promise<SubscriptionUserDetail> {
@@ -246,8 +268,8 @@ export const api = {
     list(params?: QueryParams): Promise<ListResult<Voucher>> {
       return apiClient.list<Voucher>('/vouchers', params);
     },
-    stats(period: VoucherStatsPeriod = 'today'): Promise<VoucherStats> {
-      return apiClient.data<VoucherStats>('/vouchers/stats', { params: { period } });
+    stats(period: VoucherStatsPeriod = 'today', router?: string): Promise<VoucherStats> {
+      return apiClient.data<VoucherStats>('/vouchers/stats', { params: { period, router } });
     },
     show(id: Identifier): Promise<Voucher> {
       return apiClient.data<Voucher>(`/vouchers/${segment(id)}`);

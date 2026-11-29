@@ -19,7 +19,9 @@ import {
   SelectChips,
   TextField,
 } from '@/src/components/ui';
+import { PaginatedList } from '@/src/components/PaginatedList';
 import { useAction } from '@/src/hooks/useAction';
+import { useLocalPagination } from '@/src/hooks/useLocalPagination';
 import { useResource } from '@/src/hooks/useResource';
 import { formatDate, formatMoney, statusTone } from '@/src/format';
 
@@ -74,6 +76,11 @@ export default function SubscriptionDetailScreen() {
   });
 
   const admin = resource.data;
+  const historyRows = (admin?.meta?.history ?? []).map((item) => ({
+    key: String(item.id),
+    item,
+  }));
+  const historyPage = useLocalPagination(historyRows, 10);
 
   function confirmDeactivate(): void {
     Alert.alert('Deactivate subscription?', 'This immediately ends active subscriptions for this administrator.', [
@@ -182,15 +189,28 @@ export default function SubscriptionDetailScreen() {
 
           <Section title="History">
             <Card>
-              {admin.meta?.history?.length ? (
-                admin.meta.history.map((item) => (
-                  <ListRow
-                    key={String(item.id)}
-                    title={item.type_label}
-                    subtitle={`${formatMoney(item.price, item.currency)} · ${formatDate(item.starts_at)} → ${formatDate(item.expires_at)}`}
-                    trailing={<Badge label={item.status} tone={statusTone(item.status)} />}
-                  />
-                ))
+              {historyRows.length ? (
+                <PaginatedList
+                  items={historyPage.items}
+                  keyExtractor={(row) => row.key}
+                  renderItem={({ item }) => (
+                    <ListRow
+                      title={item.item.type_label}
+                      subtitle={`${formatMoney(item.item.price, item.item.currency)} · ${formatDate(item.item.starts_at)} → ${formatDate(item.item.expires_at)}`}
+                      trailing={<Badge label={item.item.status} tone={statusTone(item.item.status)} />}
+                    />
+                  )}
+                  loading={false}
+                  loadingMore={false}
+                  error={null}
+                  hasMore={historyPage.hasMore}
+                  onLoadMore={historyPage.loadMore}
+                  onReload={() => void resource.reload()}
+                  scrollEnabled={false}
+                  enableRefresh={false}
+                  showEndOfList={false}
+                  contentContainerStyle={{ paddingBottom: 0 }}
+                />
               ) : (
                 <ListRow title="No subscription history." subtitle="" />
               )}

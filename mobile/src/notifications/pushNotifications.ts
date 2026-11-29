@@ -1,7 +1,7 @@
 import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
-import { Platform } from 'react-native';
+import { Linking, Platform } from 'react-native';
 
 import { api } from '@/src/api/endpoints';
 
@@ -109,9 +109,38 @@ export async function isPushEnabled(): Promise<boolean> {
   return preference && registered;
 }
 
+/**
+ * Ask the operating system for notification permission. This is called from the
+ * Account toggle so the native dialog appears in response to the user action.
+ */
+export async function requestPushPermission(): Promise<boolean> {
+  if (!isPushSupported()) return false;
+
+  configurePushNotifications();
+
+  try {
+    const status = await Notifications.requestPermissionsAsync();
+
+    return status.granted
+      || status.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL;
+  } catch {
+    return false;
+  }
+}
+
 /** Persist the preference and apply it immediately. Returns the resulting state. */
 export async function setPushNotificationsEnabled(enabled: boolean): Promise<boolean> {
   if (!isPushSupported()) return false;
+
+  if (enabled && ! await requestPushPermission()) {
+    // Keep the saved preference in sync with the device so a denied prompt does
+    // not silently queue notifications the user cannot see.
+    await api.notifications.updatePreference(false).catch(() => undefined);
+    await writePushPreference(false);
+    await unregisterPushNotifications();
+
+    return false;
+  }
 
   // The account-level preference controls both queued in-app notifications and
   // Expo delivery, so web and mobile toggles stay in sync.
@@ -123,7 +152,7 @@ export async function setPushNotificationsEnabled(enabled: boolean): Promise<boo
     return false;
   }
 
-  return Boolean(await registerForPushNotifications());
+  return Boolean(await registerForPushNotifications({ prompt: false }));
 }
 
 export async function hasPushPermission(): Promise<boolean> {
@@ -139,12 +168,28 @@ export async function hasPushPermission(): Promise<boolean> {
   }
 }
 
+/** Open the device settings screen so a previously denied prompt can be revisited. */
+export async function openPushSettings(): Promise<boolean> {
+  if (!isPushSupported()) return false;
+
+  try {
+    await Linking.openSettings();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Ask for permission, obtain the Expo push token, and register it with the API.
- * Returns null when the device cannot receive push notifications; callers must
- * treat that as a normal outcome rather than an error.
+ * Pass `prompt: false` when the caller already requested permission so the OS
+ * dialog is tied directly to the user's enable action. Returns null when the
+ * device cannot receive push notifications; callers must treat that as a normal
+ * outcome rather than an error.
  */
-export async function registerForPushNotifications(): Promise<string | null> {
+export async function registerForPushNotifications(
+  options: { prompt?: boolean } = {},
+): Promise<string | null> {
   if (!isPushSupported()) return null;
   configurePushNotifications();
 
@@ -152,6 +197,8 @@ export async function registerForPushNotifications(): Promise<string | null> {
     let permission = await Notifications.getPermissionsAsync();
     let granted = permission.granted
       || permission.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL;
+
+    if (!granted && options.prompt === false) return null;
 
     if (!granted) {
       permission = await Notifications.requestPermissionsAsync();

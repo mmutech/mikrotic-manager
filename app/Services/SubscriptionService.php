@@ -178,6 +178,43 @@ class SubscriptionService
         return $count;
     }
 
+    /**
+     * Reject one specific pending request. Routers can now have independent
+     * pending renewals, so callers must be able to target a single request.
+     */
+    public function rejectRequest(Subscription $subscription): int
+    {
+        $actor = auth()->user();
+
+        if (! $actor?->isSuperAdmin()) {
+            throw new \RuntimeException('Only super administrators can reject subscriptions.');
+        }
+
+        if ($subscription->status !== 'pending') {
+            return 0;
+        }
+
+        $user = $subscription->user;
+        $router = $subscription->router;
+        $subscription->update(['status' => 'rejected']);
+
+        $this->audit->record('subscription.rejected', $subscription, after: $subscription->toArray(), actor: $actor, metadata: [
+            'count' => 1,
+            'router_id' => $router?->getKey(),
+        ]);
+
+        $routerLabel = $router?->name;
+
+        SendPushNotificationJob::dispatch(
+            [$user->getKey()],
+            'Subscription request update',
+            'Your subscription renewal request'.($routerLabel ? " for {$routerLabel}" : '').' was not approved. You can submit a new request.',
+            ['screen' => 'subscription', 'kind' => 'subscription_rejected'],
+        );
+
+        return 1;
+    }
+
     public function reject(User $user, ?Router $router = null): int
     {
         $actor = auth()->user();

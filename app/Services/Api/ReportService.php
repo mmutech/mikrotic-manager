@@ -417,6 +417,7 @@ final class ReportService
         [$start, $end] = match ($period) {
             'week' => [now()->startOfWeek(), now()->endOfWeek()],
             'month' => [now()->startOfMonth(), now()->endOfMonth()],
+            'last_month' => [now()->subMonth()->startOfMonth(), now()->subMonth()->endOfMonth()],
             default => [now()->startOfDay(), now()->endOfDay()],
         };
 

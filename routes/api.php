@@ -28,6 +28,7 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
 
     Route::middleware(['auth:sanctum', 'active'])->group(function (): void {
         Route::get('/me', [AuthController::class, 'me'])->name('me');
+        Route::put('/me/password', [AuthController::class, 'updatePassword'])->name('me.password.update');
         Route::delete('/me', [AuthController::class, 'deactivateMe'])->name('me.deactivate');
         Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 

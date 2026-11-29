@@ -18,10 +18,11 @@ import {
 } from '@/src/components/ui';
 import { PaginatedList } from '@/src/components/PaginatedList';
 import { useAction } from '@/src/hooks/useAction';
+import { useLocalPagination } from '@/src/hooks/useLocalPagination';
 import { usePaginatedResource } from '@/src/hooks/usePaginatedResource';
 import { formatDate, formatMoney, statusTone } from '@/src/format';
 import { theme } from '@/src/theme';
-import type { Identifier, SubscriptionRequest } from '@/src/types';
+import type { Identifier, Subscription, SubscriptionRequest } from '@/src/types';
 
 const STATUS_OPTIONS = [
   { label: 'Pending', value: 'pending' },
@@ -38,6 +39,7 @@ export default function SubscriptionRequestsScreen() {
   const [confirmation, setConfirmation] = useState<{
     kind: 'approve' | 'reject';
     item: SubscriptionRequest;
+    subscription: Subscription;
   } | null>(null);
 
   useEffect(() => {
@@ -50,14 +52,14 @@ export default function SubscriptionRequestsScreen() {
     { perPage: 10, getKey: (item) => item.id },
   );
 
-  const approve = useAction(async (id: Identifier) => {
-    const result = await api.subscription.approve(id);
+  const approve = useAction(async (userId: Identifier, subscriptionId: Identifier) => {
+    const result = await api.subscription.approve(userId, { subscription_id: subscriptionId });
     await list.reload();
     return result;
   });
 
-  const reject = useAction(async (id: Identifier) => {
-    const result = await api.subscription.reject(id);
+  const reject = useAction(async (userId: Identifier, subscriptionId: Identifier) => {
+    const result = await api.subscription.reject(userId, { subscription_id: subscriptionId });
     await list.reload();
     return result;
   });
@@ -65,15 +67,15 @@ export default function SubscriptionRequestsScreen() {
   async function runConfirmed(): Promise<void> {
     if (!confirmation) return;
 
-    const { kind, item } = confirmation;
+    const { kind, item, subscription } = confirmation;
     const result = kind === 'approve'
-      ? await approve.run(item.id)
-      : await reject.run(item.id);
+      ? await approve.run(item.id, subscription.id)
+      : await reject.run(item.id, subscription.id);
 
     setConfirmation(null);
     setNotice(
       result
-        ? `${item.name}'s request was ${kind === 'approve' ? 'approved' : 'rejected'}.`
+        ? `${item.name}'s ${subscription.type_label} request for ${subscription.router?.name ?? subscription.router_name ?? 'a router'} was ${kind === 'approve' ? 'approved' : 'rejected'}.`
         : `The ${kind} action could not be completed.`,
     );
   }
@@ -101,8 +103,8 @@ export default function SubscriptionRequestsScreen() {
             item={item}
             busy={busy}
             showActions={status === 'pending'}
-            onApprove={() => setConfirmation({ kind: 'approve', item })}
-            onReject={() => setConfirmation({ kind: 'reject', item })}
+            onApprove={(subscription) => setConfirmation({ kind: 'approve', item, subscription })}
+            onReject={(subscription) => setConfirmation({ kind: 'reject', item, subscription })}
             style={[
               styles.cardRow,
               index === 0 ? styles.firstRow : null,
@@ -150,8 +152,8 @@ export default function SubscriptionRequestsScreen() {
         title={confirmation?.kind === 'reject' ? 'Reject request?' : 'Approve request?'}
         message={
           confirmation?.kind === 'reject'
-            ? `The pending request from ${confirmation.item.name} will be marked rejected. They can submit a new request afterward.`
-            : `This approves ${confirmation?.item.name ?? 'the request'} with a ${confirmation?.item.subscription.type_label ?? 'monthly'} subscription.`
+            ? `The ${confirmation.subscription.type_label} request from ${confirmation.item.name} will be marked rejected. They can submit a new request afterward.`
+            : `This approves ${confirmation?.item.name ?? 'the request'} for ${confirmation?.subscription.router?.name ?? confirmation?.subscription.router_name ?? 'the selected router'} with a ${confirmation?.subscription.type_label ?? 'monthly'} subscription.`
         }
         confirmLabel={confirmation?.kind === 'reject' ? 'Reject' : 'Approve'}
         destructive={confirmation?.kind === 'reject'}
@@ -174,10 +176,21 @@ function RequestRow({
   item: SubscriptionRequest;
   busy: boolean;
   showActions: boolean;
-  onApprove: () => void;
-  onReject: () => void;
+  onApprove: (subscription: Subscription) => void;
+  onReject: (subscription: Subscription) => void;
   style?: StyleProp<ViewStyle>;
 }) {
+  const subscriptions = item.subscriptions?.length
+    ? item.subscriptions
+    : item.subscription
+      ? [item.subscription]
+      : [];
+  const subscriptionRows = subscriptions.map((subscription) => ({
+    key: String(subscription.id),
+    subscription,
+  }));
+  const subscriptionPage = useLocalPagination(subscriptionRows, 10);
+
   return (
     <View style={[styles.row, style]}>
       <View style={styles.rowHeading}>
@@ -185,25 +198,58 @@ function RequestRow({
           <Text style={styles.rowTitle}>{item.name}</Text>
           <Text style={styles.rowSubtitle}>{item.email}</Text>
         </View>
-        <Badge label={item.subscription.status} tone={statusTone(item.subscription.status)} />
+        <Badge
+          label={subscriptions[0]?.status ?? item.status ?? 'pending'}
+          tone={statusTone(subscriptions[0]?.status ?? item.status ?? 'pending')}
+        />
       </View>
-      <InfoRow label="Requested" value={formatDate(item.subscription.created_at)} />
-      <InfoRow label="Plan" value={item.subscription.type_label} />
-      <InfoRow label="Duration" value={`${item.subscription.duration_days} days`} />
-      <InfoRow label="Price" value={formatMoney(item.subscription.price, item.subscription.currency)} />
-      {showActions ? (
-        <View style={styles.actions}>
-          <Button label="Approve" compact loading={busy} disabled={busy} onPress={onApprove} />
-          <Button
-            label="Reject"
-            compact
-            variant="danger"
-            loading={busy}
-            disabled={busy}
-            onPress={onReject}
-          />
-        </View>
-      ) : null}
+
+      {subscriptionRows.length ? (
+        <PaginatedList
+          items={subscriptionPage.items}
+          keyExtractor={(row) => row.key}
+          renderItem={({ item }) => (
+            <View style={styles.requestBlock}>
+              <InfoRow label="Requested" value={formatDate(item.subscription.created_at)} />
+              <InfoRow label="Plan" value={item.subscription.type_label} />
+              <InfoRow label="Router" value={item.subscription.router?.name ?? item.subscription.router_name ?? '—'} />
+              <InfoRow label="Duration" value={`${item.subscription.duration_days} days`} />
+              <InfoRow label="Price" value={formatMoney(item.subscription.price, item.subscription.currency)} />
+              {showActions ? (
+                <View style={styles.actions}>
+                  <Button
+                    label="Approve"
+                    compact
+                    loading={busy}
+                    disabled={busy}
+                    onPress={() => onApprove(item.subscription)}
+                  />
+                  <Button
+                    label="Reject"
+                    compact
+                    variant="danger"
+                    loading={busy}
+                    disabled={busy}
+                    onPress={() => onReject(item.subscription)}
+                  />
+                </View>
+              ) : null}
+            </View>
+          )}
+          loading={false}
+          loadingMore={false}
+          error={null}
+          hasMore={subscriptionPage.hasMore}
+          onLoadMore={subscriptionPage.loadMore}
+          onReload={() => undefined}
+          scrollEnabled={false}
+          enableRefresh={false}
+          showEndOfList={false}
+          contentContainerStyle={{ paddingBottom: 0 }}
+        />
+      ) : (
+        <InfoRow label="Request" value="No subscription details available." />
+      )}
     </View>
   );
 }
@@ -261,6 +307,12 @@ const styles = StyleSheet.create({
   rowSubtitle: {
     fontSize: 12,
     color: theme.colors.muted,
+  },
+  requestBlock: {
+    paddingTop: theme.spacing.sm,
+    marginTop: theme.spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: theme.colors.border,
   },
   actions: {
     flexDirection: 'row',

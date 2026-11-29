@@ -30,5 +30,7 @@ return [
             'monthly' => env('MMUTECH_SUBSCRIPTION_MONTHLY_PRICE', 1500),
             'yearly' => env('MMUTECH_SUBSCRIPTION_YEARLY_PRICE', 15000),
         ],
+        'renewal_window_days' => (int) env('MMUTECH_SUBSCRIPTION_RENEWAL_WINDOW_DAYS', 7),
+        'reminder_time' => env('MMUTECH_SUBSCRIPTION_REMINDER_TIME', '08:00'),
     ],
 ];

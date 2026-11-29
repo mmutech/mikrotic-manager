@@ -10,6 +10,7 @@ import {
   Card,
   ConfirmModal,
   EmptyState,
+  ErrorState,
   InfoRow,
   PageHeader,
   Screen,
@@ -61,6 +62,7 @@ export default function VouchersScreen() {
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [lifecycle, setLifecycle] = useState('');
+  const [routerFilter, setRouterFilter] = useState('');
   const [selectedItems, setSelectedItems] = useState<Voucher[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<{
@@ -70,16 +72,32 @@ export default function VouchersScreen() {
     skipped: number;
   } | null>(null);
 
+  const routers = useResource(() => api.routers.list({ per_page: 10 }), []);
+  const routerOptions = useMemo(
+    () => [
+      { label: 'All routers', value: '' },
+      ...(routers.data?.items.map((item) => ({
+        label: item.name,
+        value: String(item.public_id ?? item.id),
+      })) ?? []),
+    ],
+    [routers.data?.items],
+  );
+
   const list = usePaginatedResource(
     (params) => api.vouchers.list({
       search: search || undefined,
+      router: routerFilter || undefined,
       lifecycle: lifecycle || undefined,
       ...params,
     }),
-    [search, lifecycle],
+    [search, routerFilter, lifecycle],
     { perPage: 10, getKey: voucherIdentifier },
   );
-  const stats = useResource(() => api.vouchers.stats('all'), []);
+  const stats = useResource(
+    () => api.vouchers.stats('all', routerFilter || undefined),
+    [routerFilter],
+  );
 
   useEffect(() => {
     const timeout = setTimeout(() => setSearch(searchInput.trim()), 250);
@@ -90,7 +108,7 @@ export default function VouchersScreen() {
   useEffect(() => {
     setSelectedItems([]);
     setNotice(null);
-  }, [search, lifecycle]);
+  }, [search, lifecycle, routerFilter]);
 
   const selectedSet = useMemo(
     () => new Set(selectedItems.map((item) => String(voucherIdentifier(item)))),
@@ -267,6 +285,12 @@ export default function VouchersScreen() {
             ) : null}
 
             <TextField label="Search username" value={searchInput} onChangeText={setSearchInput} autoCapitalize="none" />
+            {routers.error ? <ErrorState message={routers.error.message} onRetry={() => void routers.reload()} /> : null}
+            <SelectChips
+              options={routerOptions}
+              value={routerFilter}
+              onChange={(value) => setRouterFilter(value ?? '')}
+            />
             <SelectChips options={LIFECYCLE_OPTIONS} value={lifecycle} onChange={(value) => setLifecycle(value ?? '')} />
 
             {selectedItems.length > 0 ? (
@@ -338,7 +362,7 @@ function VoucherRow({
         <View style={styles.rowHeading}>
           <Text style={styles.rowTitle}>{voucher.username}</Text>
           <Text style={styles.rowSubtitle}>
-            {voucher.plan_name ?? voucher.hotspot_profile ?? 'No plan'} · {formatBytes(voucher.used_bytes ?? 0)} used
+            {voucher.router_name ?? 'Router'} · {voucher.plan_name ?? voucher.hotspot_profile ?? 'No plan'} · {formatBytes(voucher.used_bytes ?? 0)} used
           </Text>
         </View>
         <Text style={styles.rowUsage}>

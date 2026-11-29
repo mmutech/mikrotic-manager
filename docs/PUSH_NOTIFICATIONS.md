@@ -11,11 +11,16 @@ device token after sign-in and removes it on sign-out or account deactivation.
 | --- | --- | --- |
 | Subscription renewal requested | Super-admins | Subscription requests |
 | Subscription activated, ended, or rejected | Requesting user | Subscription |
+| Subscription expiring soon (daily) | Requesting user | Subscription |
 | Voucher provisioned, revoked, or failed | Acting user | Vouchers |
 | Router offline or recovered | Assigned users and super-admins | Router status |
 
 Router alerts are sent only when the status actually changes, so repeated health
-checks do not flood devices.
+checks do not flood devices. Renewal reminders run once per day at
+`MMUTECH_SUBSCRIPTION_REMINDER_TIME` (default `08:00`) while a subscription is
+inside its final `MMUTECH_SUBSCRIPTION_RENEWAL_WINDOW_DAYS` (default `7`) days.
+A metadata marker prevents duplicate sends if the scheduler retries on the same
+day.
 
 ## Backend setup
 
@@ -32,6 +37,8 @@ checks do not flood devices.
 3. A queue worker must be running; delivery is dispatched through
    `SendPushNotificationJob`. Delivery failures are logged and never fail the
    originating request or voucher job.
+4. Keep the Laravel scheduler running (`* * * * * ... artisan schedule:run`) so
+   the daily `SendSubscriptionRenewalRemindersJob` can enqueue reminders.
 
 ## Mobile setup
 

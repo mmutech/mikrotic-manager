@@ -116,21 +116,27 @@ new #[Layout('layouts::app')] #[Title('Manage subscriptions')] class extends Com
             <tbody class="divide-y divide-slate-100 bg-white">
                 @forelse ($users as $user)
                     @php
-                        $active = $user->activeSubscription();
-                        $pending = $user->subscriptions()->where('status', 'pending')->latest()->first();
+                        $current = $user->subscriptions()
+                            ->whereIn('status', ['active', 'pending'])
+                            ->latest()
+                            ->get();
+                        $activeRows = $current->where('status', 'active');
+                        $pendingRows = $current->where('status', 'pending');
                     @endphp
                     <tr>
                         <td class="mm-td font-semibold text-slate-900">{{ $user->name }}</td>
                         <td class="mm-td">{{ $user->email }}</td>
                         <td class="mm-td text-xs space-y-1">
-                            @if ($active)
+                            @forelse ($activeRows as $active)
                                 <span class="mm-badge bg-emerald-50 text-emerald-700 ring-emerald-600/20">{{ $active->typeLabel() }} · {{ $active->router?->name ?? 'No router' }} · Active until {{ $active->expires_at->format('Y-m-d') }}</span>
-                            @endif
-                            @if ($pending)
+                            @empty
+                                @if ($pendingRows->isEmpty())
+                                    <span class="mm-badge bg-red-50 text-red-700 ring-red-600/20">Expired</span>
+                                @endif
+                            @endforelse
+                            @foreach ($pendingRows as $pending)
                                 <span class="mm-badge bg-amber-50 text-amber-800 ring-amber-600/20">Pending · {{ $pending->typeLabel() }} · {{ $pending->router?->name ?? 'No router' }}</span>
-                            @elseif (! $active)
-                                <span class="mm-badge bg-red-50 text-red-700 ring-red-600/20">Expired</span>
-                            @endif
+                            @endforeach
                         </td>
                         <td class="mm-td text-right">
                             <a href="{{ route('subscriptions.user', $user) }}" class="text-sm font-semibold text-brand-600 hover:text-brand-700">Manage</a>

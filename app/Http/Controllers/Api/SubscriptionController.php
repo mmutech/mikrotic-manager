@@ -15,6 +15,7 @@ use App\Services\AuditLogger;
 use App\Services\SubscriptionPricingService;
 use App\Services\SubscriptionService;
 use App\Support\Roles;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -30,13 +31,33 @@ class SubscriptionController extends Controller
         /** @var User $user */
         $user = $request->user();
 
+        $routerStates = collect($user->subscriptionStatesByRouter());
+
         return $this->json([
             'requires_subscription' => $user->requiresSubscription(),
             'has_active_subscription' => $user->hasActiveSubscription(),
             'active' => $user->activeSubscription() !== null
                 ? new SubscriptionResource($user->activeSubscription())
                 : null,
-            'pending' => $user->subscriptions()->where('status', 'pending')->exists(),
+            'pending' => $user->hasPendingSubscription(),
+            'pending_count' => $routerStates->where('has_pending', true)->count(),
+            'needs_renewal' => $routerStates->where('can_request', true)->isNotEmpty(),
+            'routers' => $routerStates->map(function (array $state): array {
+                return [
+                    'id' => $state['id'],
+                    'public_id' => $state['public_id'],
+                    'name' => $state['name'],
+                    'status' => $state['status'],
+                    'has_active' => $state['has_active'],
+                    'has_pending' => $state['has_pending'],
+                    'expiring_soon' => $state['expiring_soon'],
+                    'days_remaining' => $state['days_remaining'],
+                    'expires_at' => $state['active']?->expires_at?->toIso8601String(),
+                    'can_request' => $state['can_request'],
+                    'active' => $state['active'] !== null ? new SubscriptionResource($state['active']) : null,
+                    'pending' => $state['pending'] !== null ? new SubscriptionResource($state['pending']) : null,
+                ];
+            })->all(),
             'history' => SubscriptionResource::collection(
                 $user->subscriptions()->latest()->limit(10)->get()
             )->resolve($request),
@@ -74,30 +95,36 @@ class SubscriptionController extends Controller
             ], 'No subscription is required for your account.');
         }
 
-        if ($user->subscriptions()->where('status', 'pending')->exists()) {
-            throw ValidationException::withMessages([
-                'subscription' => 'You already have a pending renewal request.',
-            ]);
-        }
-
         $validated = $request->validate([
             'type' => ['sometimes', Rule::enum(SubscriptionType::class)],
             'router_id' => ['required', 'string', 'max:64'],
         ]);
 
+        // A renewal request must be possible while this router's subscription
+        // is expired, so only router assignment is required here.
+        $router = $this->routerQueryFor($user, $validated['router_id'])->firstOrFail();
+
+        // Pending requests are router-specific: a renewal for router A must
+        // not block a renewal for expired router B.
+        if ($user->hasPendingSubscription($router)) {
+            throw ValidationException::withMessages([
+                'router_id' => "A renewal request for {$router->name} is already pending.",
+            ]);
+        }
+
+        if (! $user->canRequestSubscriptionFor($router)) {
+            $expiresAt = $user->activeSubscription($router)?->expires_at?->toDateString();
+
+            throw ValidationException::withMessages([
+                'router_id' => $expiresAt !== null
+                    ? "{$router->name} is still active until {$expiresAt}. Renewal opens within ".config('mmutech.subscription.renewal_window_days', 7)." days of expiry."
+                    : "{$router->name} cannot be renewed yet.",
+            ]);
+        }
+
         $type = isset($validated['type'])
             ? SubscriptionType::from($validated['type'])
             : SubscriptionType::Monthly;
-
-        $router = Router::query()
-            // A renewal request must be possible while the subscription is
-            // expired, so only router assignment is required here.
-            ->visibleTo($user, false)
-            ->where(function ($query) use ($validated): void {
-                $query->where('public_id', $validated['router_id'])
-                    ->orWhere('id', $validated['router_id']);
-            })
-            ->firstOrFail();
 
         // Never trust a client-supplied price: resolve it from the requested plan.
         $plan = $pricing->plan($type);
@@ -194,7 +221,8 @@ class SubscriptionController extends Controller
             ->paginate((int) ($filters['per_page'] ?? 10));
 
         $data = $users->getCollection()->map(function (User $user) use ($request, $status): array {
-            $subscription = $user->subscriptions()->where('status', $status)->latest()->first();
+            $subscriptions = $user->subscriptions()->where('status', $status)->latest()->get();
+            $subscription = $subscriptions->first();
 
             return [
                 'id' => $user->id,
@@ -204,7 +232,10 @@ class SubscriptionController extends Controller
                 'status_label' => $user->status?->label(),
                 'roles' => $user->roles->pluck('name')->all(),
                 'has_active_subscription' => $user->hasActiveSubscription(),
-                'subscription' => (new SubscriptionResource($subscription))->resolve($request),
+                'subscription' => $subscription !== null
+                    ? (new SubscriptionResource($subscription))->resolve($request)
+                    : null,
+                'subscriptions' => SubscriptionResource::collection($subscriptions)->resolve($request),
             ];
         })->all();
 
@@ -242,13 +273,7 @@ class SubscriptionController extends Controller
         $router = null;
 
         if (isset($validated['router_id'])) {
-            $router = Router::query()
-                ->visibleTo($request->user(), false)
-                ->where(function ($query) use ($validated): void {
-                    $query->where('public_id', $validated['router_id'])
-                        ->orWhere('id', $validated['router_id']);
-                })
-                ->firstOrFail();
+            $router = $this->routerQueryFor($request->user(), $validated['router_id'])->firstOrFail();
         }
 
         $subscription = $service->activate($user, SubscriptionType::from($validated['type']), router: $router);
@@ -262,11 +287,30 @@ class SubscriptionController extends Controller
     {
         Gate::forUser($request->user())->authorize('viewAny', User::class);
 
-        $pending = $user->subscriptions()->where('status', 'pending')->latest()->first();
+        $validated = $request->validate([
+            'subscription_id' => ['sometimes', 'integer'],
+            'router_id' => ['sometimes', 'string', 'max:64'],
+        ]);
+
+        $query = $user->subscriptions()->where('status', 'pending');
+
+        if (isset($validated['subscription_id'])) {
+            $query->whereKey($validated['subscription_id']);
+        }
+
+        if (isset($validated['router_id'])) {
+            $router = $this->resolveRouter($request->user(), $validated['router_id']);
+            $query->where(function ($query) use ($router): void {
+                $query->whereNull('router_id')
+                    ->orWhere('router_id', $router->getKey());
+            });
+        }
+
+        $pending = $query->latest()->first();
 
         if ($pending === null) {
             throw ValidationException::withMessages([
-                'subscription' => 'This administrator has no pending subscription request.',
+                'subscription' => 'This user has no matching pending subscription request.',
             ]);
         }
 
@@ -281,17 +325,63 @@ class SubscriptionController extends Controller
     {
         Gate::forUser($request->user())->authorize('viewAny', User::class);
 
-        $count = $service->reject($user);
+        $validated = $request->validate([
+            'subscription_id' => ['sometimes', 'integer'],
+            'router_id' => ['sometimes', 'string', 'max:64'],
+        ]);
+
+        if (isset($validated['subscription_id'])) {
+            $pending = $user->subscriptions()
+                ->where('status', 'pending')
+                ->whereKey($validated['subscription_id'])
+                ->first();
+
+            if ($pending === null) {
+                throw ValidationException::withMessages([
+                    'subscription' => 'This user has no matching pending subscription request.',
+                ]);
+            }
+
+            $count = $service->rejectRequest($pending);
+        } elseif (isset($validated['router_id'])) {
+            $router = $this->resolveRouter($request->user(), $validated['router_id']);
+            $count = $service->reject($user, $router);
+        } else {
+            $count = $service->reject($user);
+        }
 
         if ($count === 0) {
             throw ValidationException::withMessages([
-                'subscription' => 'This administrator has no pending subscription request.',
+                'subscription' => 'This user has no matching pending subscription request.',
             ]);
         }
 
         return $this->json([
             'rejected' => $count,
         ], 'Subscription request rejected.');
+    }
+
+    private function resolveRouter(User $actor, string $identifier): Router
+    {
+        return $this->routerQueryFor($actor, $identifier)->firstOrFail();
+    }
+
+    /**
+     * Resolve a router by public id, with numeric ids accepted for backwards
+     * compatibility. Comparing a ULID directly against an integer column lets
+     * MySQL coerce its leading digits and select the wrong router.
+     */
+    private function routerQueryFor(User $actor, string $identifier): Builder
+    {
+        return Router::query()
+            ->visibleTo($actor, false)
+            ->where(function (Builder $query) use ($identifier): void {
+                $query->where('public_id', $identifier);
+
+                if (is_numeric($identifier)) {
+                    $query->orWhere('id', (int) $identifier);
+                }
+            });
     }
 
     public function updatePrices(Request $request, SubscriptionPricingService $pricing, AuditLogger $audit): JsonResponse

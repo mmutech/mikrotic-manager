@@ -1,5 +1,6 @@
 <?php
 
+use App\Jobs\SendSubscriptionRenewalRemindersJob;
 use App\Jobs\SyncRouterHealthJob;
 use App\Jobs\SyncVoucherValidityJob;
 use App\Models\ApiLog;
@@ -18,4 +19,9 @@ Schedule::job(new SyncVoucherValidityJob)
 
 Schedule::command('model:prune', ['--model' => [ApiLog::class, RouterHealthCheck::class]])
     ->dailyAt('02:15')
+    ->onOneServer();
+
+Schedule::job(new SendSubscriptionRenewalRemindersJob)
+    ->dailyAt(config('mmutech.subscription.reminder_time', '08:00'))
+    ->withoutOverlapping()
     ->onOneServer();

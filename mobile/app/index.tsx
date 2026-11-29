@@ -7,12 +7,18 @@ import { theme } from '@/src/theme';
 
 export default function Index() {
   const router = useRouter();
-  const { loading, isAuthenticated } = useAuth();
+  const { user, loading, isAuthenticated } = useAuth();
 
   useEffect(() => {
     if (loading) return;
-    router.replace(isAuthenticated ? '/(tabs)' : '/login');
-  }, [isAuthenticated, loading, router]);
+
+    if (!isAuthenticated) {
+      router.replace('/login');
+      return;
+    }
+
+    router.replace(user?.must_change_password ? '/change-password' : '/(tabs)');
+  }, [isAuthenticated, loading, router, user?.must_change_password]);
 
   return (
     <View style={styles.container}>

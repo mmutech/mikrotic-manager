@@ -8,15 +8,13 @@ import {
   Button,
   Card,
   EmptyState,
-  ErrorState,
   InfoRow,
   ListRow,
-  LoadingState,
   PageHeader,
   Screen,
-  Section,
 } from '@/src/components/ui';
-import { useResource } from '@/src/hooks/useResource';
+import { PaginatedList } from '@/src/components/PaginatedList';
+import { usePaginatedResource } from '@/src/hooks/usePaginatedResource';
 import { formatDate } from '@/src/format';
 import type { AppNotification } from '@/src/types';
 
@@ -43,7 +41,11 @@ function targetFor(item: AppNotification): string | null {
 export default function NotificationsScreen() {
   const router = useRouter();
   const [notice, setNotice] = useState<string | null>(null);
-  const list = useResource(() => api.notifications.list({ per_page: 50 }), []);
+  const list = usePaginatedResource(
+    (params) => api.notifications.list(params),
+    [],
+    { perPage: 10, getKey: (item) => String(item.id) },
+  );
 
   async function openNotification(item: AppNotification): Promise<void> {
     if (!item.is_read) {
@@ -66,6 +68,8 @@ export default function NotificationsScreen() {
 
   return (
     <Screen
+      scroll={false}
+      contentStyle={{ flex: 1, paddingBottom: 0 }}
       header={
         <PageHeader
           back
@@ -83,39 +87,43 @@ export default function NotificationsScreen() {
           }
         />
       }>
-      {notice ? (
-        <Card>
-          <InfoRow label="Result" value={notice} />
-        </Card>
-      ) : null}
+      <PaginatedList
+        items={list.items}
+        keyExtractor={(item) => String(item.id)}
+        renderItem={({ item }) => {
+          const subtitle = [item.body, formatDate(item.created_at)].filter(Boolean).join(' · ');
 
-      {list.loading && !list.data ? <LoadingState label="Loading notifications…" /> : null}
-      {list.error ? <ErrorState message={list.error.message} onRetry={() => void list.reload()} /> : null}
-
-      {list.data?.items.length ? (
-        <Section title="Recent">
-          <Card>
-            {list.data.items.map((item) => {
-              const subtitle = [item.body, formatDate(item.created_at)].filter(Boolean).join(' · ');
-
-              return (
-                <ListRow
-                  key={item.id}
-                  title={item.title ?? item.kind}
-                  subtitle={subtitle}
-                  trailing={item.is_read ? undefined : <Badge label="New" tone="success" />}
-                  onPress={() => void openNotification(item)}
-                />
-              );
-            })}
-          </Card>
-        </Section>
-      ) : list.data ? (
-        <EmptyState
-          title="No notifications yet"
-          message="Subscription, voucher, and router alerts will appear here."
-        />
-      ) : null}
+          return (
+            <ListRow
+              title={item.title ?? item.kind}
+              subtitle={subtitle}
+              trailing={item.is_read ? undefined : <Badge label="New" tone="success" />}
+              onPress={() => void openNotification(item)}
+            />
+          );
+        }}
+        loading={list.loading}
+        loadingMore={list.loadingMore}
+        error={list.error}
+        loadMoreError={list.loadMoreError}
+        hasMore={list.hasMore}
+        onLoadMore={list.loadMore}
+        onReload={list.reload}
+        loadingLabel="Loading notifications…"
+        ListHeaderComponent={
+          notice ? (
+            <Card>
+              <InfoRow label="Result" value={notice} />
+            </Card>
+          ) : undefined
+        }
+        ListEmptyComponent={
+          <EmptyState
+            title="No notifications yet"
+            message="Subscription, voucher, and router alerts will appear here."
+          />
+        }
+      />
     </Screen>
   );
 }

@@ -6,13 +6,16 @@ use App\Enums\UserStatus;
 use App\Http\Resources\UserResource;
 use App\Models\User;
 use App\Services\AuditLogger;
+use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rules\Password as PasswordRule;
 use Illuminate\Validation\ValidationException;
+use Laravel\Sanctum\PersonalAccessToken;
 use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 class AuthController extends Controller
@@ -87,6 +90,64 @@ class AuthController extends Controller
                 'token_abilities' => $user->currentAccessToken()?->abilities ?? [],
             ],
         ]);
+    }
+
+    /**
+     * Self-service password update for token-authenticated mobile users.
+     * The current token stays valid; every other token for the user is revoked.
+     */
+    public function updatePassword(Request $request, AuditLogger $audit): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        $validated = $request->validate([
+            'current_password' => [
+                'required',
+                'string',
+                function (string $attribute, mixed $value, Closure $fail) use ($user): void {
+                    if (! Hash::check((string) $value, (string) $user->password)) {
+                        $fail('The current password is incorrect.');
+                    }
+                },
+            ],
+            'password' => [
+                'required',
+                'string',
+                'confirmed',
+                'different:current_password',
+                PasswordRule::min(12)->mixedCase()->numbers(),
+            ],
+        ]);
+
+        $user->forceFill([
+            'password' => Hash::make($validated['password']),
+            'password_changed_at' => now(),
+            'must_change_password' => false,
+        ])->save();
+
+        $tokens = $user->tokens();
+        $currentToken = $user->currentAccessToken();
+
+        if ($currentToken instanceof PersonalAccessToken) {
+            $tokens->whereKeyNot($currentToken->getKey());
+        }
+
+        $tokens->delete();
+
+        // Deleted tokens must not survive in Sanctum's request-scoped cache.
+        Auth::guard('sanctum')->forgetUser();
+
+        $audit->record('auth.password_changed', $user, metadata: [
+            'email' => $user->email,
+            'source' => 'mobile-api',
+        ], actor: $user);
+
+        $user->loadMissing(['roles', 'permissions']);
+
+        return $this->json([
+            'user' => (new UserResource($user))->resolve($request),
+        ], 'Password updated successfully.');
     }
 
     public function logout(Request $request, AuditLogger $audit): JsonResponse

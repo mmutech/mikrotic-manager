@@ -69,13 +69,17 @@ class VoucherController extends Controller
         Gate::forUser($user)->authorize('viewAny', Voucher::class);
 
         $filters = $request->validate([
-            'period' => ['nullable', 'string', 'in:today,week,month,all'],
+            'period' => ['nullable', 'string', 'in:today,week,month,last_month,all'],
+            'router' => ['nullable', 'string', 'max:64'],
         ]);
         $period = $filters['period'] ?? 'today';
+        $routerId = filled($filters['router'] ?? null)
+            ? $this->resolveRouterId($user, (string) $filters['router'])
+            : null;
 
         $reports = app(ReportService::class);
-        $stats = $reports->voucherStats($user, $period);
-        $stats['revenue'] = $reports->voucherRevenue($user, $period);
+        $stats = $reports->voucherStats($user, $period, $routerId);
+        $stats['revenue'] = $reports->voucherRevenue($user, $period, $routerId);
         $stats['recent'] = VoucherResource::collection($stats['recent'])->resolve($request);
 
         return $this->json($stats);

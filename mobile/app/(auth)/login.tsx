@@ -49,7 +49,10 @@ export default function LoginScreen() {
 
   async function submit(): Promise<void> {
     const user = await action.run(email, password);
-    if (user) router.replace('/(tabs)');
+
+    if (!user) return;
+
+    router.replace(user.must_change_password ? '/change-password' : '/(tabs)');
   }
 
   return (

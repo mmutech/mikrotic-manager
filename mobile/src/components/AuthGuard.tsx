@@ -9,9 +9,10 @@ import { theme } from '@/src/theme';
 const PUBLIC_PATHS = ['/login'];
 
 export function AuthGuard({ children }: { children: ReactNode }) {
-  const { loading, isAuthenticated } = useAuth();
+  const { user, loading, isAuthenticated } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
+  const mustChangePassword = user?.must_change_password === true;
 
   useEffect(() => {
     if (loading) return;
@@ -22,9 +23,14 @@ export function AuthGuard({ children }: { children: ReactNode }) {
     }
 
     if (isAuthenticated && PUBLIC_PATHS.includes(pathname)) {
-      router.replace('/(tabs)');
+      router.replace(mustChangePassword ? '/change-password' : '/(tabs)');
+      return;
     }
-  }, [isAuthenticated, loading, pathname, router]);
+
+    if (isAuthenticated && mustChangePassword && pathname !== '/change-password') {
+      router.replace('/change-password');
+    }
+  }, [isAuthenticated, loading, mustChangePassword, pathname, router]);
 
   if (loading) {
     return (

@@ -16,9 +16,12 @@ import {
   Section,
   SelectChips,
 } from '@/src/components/ui';
+import { PaginatedList } from '@/src/components/PaginatedList';
 import { useAction } from '@/src/hooks/useAction';
+import { useLocalPagination } from '@/src/hooks/useLocalPagination';
 import { useResource } from '@/src/hooks/useResource';
 import { formatDate, formatMoney, humanize, statusTone } from '@/src/format';
+import type { SubscriptionRouterState } from '@/src/types';
 
 export default function SubscriptionScreen() {
   const [notice, setNotice] = useState<string | null>(null);
@@ -26,32 +29,48 @@ export default function SubscriptionScreen() {
   const [routerId, setRouterId] = useState('');
   const resource = useResource(() => api.subscription.mine(), []);
   const plans = useResource(() => api.subscription.plans(), []);
-  const routers = useResource(() => api.subscription.availableRouters(), []);
   const request = useAction(async () => {
     const result = await api.subscription.requestRenewal({ type, router_id: routerId });
     await resource.reload();
     return result;
   });
 
-  useEffect(() => {
-    if (!routerId && routers.data?.length) {
-      setRouterId(String(routers.data[0].public_id ?? routers.data[0].id));
-    }
-  }, [routerId, routers.data]);
-
   const data = resource.data;
+  const routerStates = data?.routers ?? [];
+  const requestableRouters = routerStates.filter((router) => router.can_request);
+
+  useEffect(() => {
+    if (!requestableRouters.length) return;
+
+    const identifierOf = (router: SubscriptionRouterState): string => String(router.public_id ?? router.id);
+
+    if (!requestableRouters.some((router) => identifierOf(router) === routerId)) {
+      setRouterId(identifierOf(requestableRouters[0]));
+    }
+  }, [requestableRouters, routerId]);
+
   const planOptions = (plans.data ?? []).map((option) => ({
     label: `${option.label} · ${formatMoney(option.price, option.currency)} / ${option.days} days`,
     value: option.value,
   }));
   const selectedPlan = plans.data?.find((option) => option.value === type);
-  const routerOptions = (routers.data ?? []).map((router) => ({
-    label: router.name,
+  const routerOptions = requestableRouters.map((router) => ({
+    label: `${router.name} · ${routerStatusLabel(router.status)}`,
     value: String(router.public_id ?? router.id),
   }));
-  const selectedRouter = routers.data?.find(
+  const selectedRouter = requestableRouters.find(
     (router) => String(router.public_id ?? router.id) === routerId,
   );
+  const routerRows = routerStates.map((router) => ({
+    key: String(router.id),
+    router,
+  }));
+  const routerPage = useLocalPagination(routerRows, 10);
+  const historyRows = (data?.history ?? []).map((item) => ({
+    key: String(item.id),
+    item,
+  }));
+  const historyPage = useLocalPagination(historyRows, 10);
 
   async function submitRequest(): Promise<void> {
     const result = await request.run();
@@ -63,13 +82,28 @@ export default function SubscriptionScreen() {
     );
   }
 
+  const expiringSoonRouters = routerStates.filter((router) => router.expiring_soon || router.status === 'expiring_soon');
+  const expiredRouters = routerStates.filter((router) => router.status === 'needs_renewal');
   const statusLabel = !data?.requires_subscription
     ? 'Not required'
-    : data.has_active_subscription
-      ? 'Active'
-      : data.pending
-        ? 'Pending'
-        : 'Needs renewal';
+    : expiredRouters.length > 0
+      ? data.has_active_subscription
+        ? 'Partially active'
+        : 'Needs renewal'
+      : expiringSoonRouters.length > 0
+        ? 'Expiring soon'
+        : data.pending
+          ? 'Pending'
+          : 'Active';
+  const statusToneValue = !data?.requires_subscription
+    ? 'active'
+    : expiredRouters.length > 0
+      ? 'expired'
+      : expiringSoonRouters.length > 0
+        ? 'expiring'
+        : data.pending
+          ? 'pending'
+          : 'active';
 
   return (
     <Screen header={<PageHeader title="Subscription" subtitle="Request access and review request history" back />}>
@@ -88,25 +122,62 @@ export default function SubscriptionScreen() {
         <>
           <Section title="Current status">
             <Card>
-              <Badge
-                label={statusLabel}
-                tone={statusTone(data.has_active_subscription ? 'active' : data.pending ? 'pending' : 'expired')}
-              />
+              <Badge label={statusLabel} tone={statusTone(statusToneValue)} />
               <View style={{ height: 12 }} />
               <InfoRow label="Requires subscription" value={data.requires_subscription ? 'Yes' : 'No'} />
-              <InfoRow label="Plan" value={data.active?.type_label ?? '—'} />
-              <InfoRow label="Router" value={data.active?.router?.name ?? data.active?.router_name ?? '—'} />
-              <InfoRow label="Price" value={data.active ? formatMoney(data.active.price, data.active.currency) : '—'} />
-              <InfoRow label="Active until" value={formatDate(data.active?.expires_at)} />
+              <InfoRow label="Assigned routers" value={String(routerStates.length)} />
+              <InfoRow label="Active routers" value={String(routerStates.filter((router) => router.has_active).length)} />
+              <InfoRow label="Routers ready to renew" value={String(requestableRouters.length)} />
               <InfoRow
-                label="Days remaining"
-                value={
-                  data.active?.days_remaining === null || data.active?.days_remaining === undefined
-                    ? '—'
-                    : String(data.active.days_remaining)
-                }
+                label="Pending requests"
+                value={String(data.pending_count ?? routerStates.filter((router) => router.has_pending).length)}
               />
-              <InfoRow label="Pending request" value={data.pending ? 'Yes' : 'No'} />
+              <PaginatedList
+                items={routerPage.items}
+                keyExtractor={(row) => row.key}
+                renderItem={({ item }) => {
+                  const router = item.router;
+
+                  return (
+                    <ListRow
+                      title={router.name}
+                      subtitle={
+                        router.has_pending
+                          ? `${router.pending?.type_label ?? 'Renewal'} pending`
+                          : router.expiring_soon
+                            ? `Expires ${formatDate(router.active?.expires_at ?? router.expires_at)} · ${router.days_remaining ?? 0} days left`
+                            : router.has_active
+                              ? `Active until ${formatDate(router.active?.expires_at)}`
+                              : 'Needs renewal'
+                      }
+                      trailing={
+                        <Badge
+                          label={routerStatusLabel(router.status)}
+                          tone={statusTone(
+                            router.status === 'active'
+                              ? 'active'
+                              : router.status === 'pending'
+                                ? 'pending'
+                                : router.status === 'expiring_soon'
+                                  ? 'expiring'
+                                  : 'expired',
+                          )}
+                        />
+                      }
+                    />
+                  );
+                }}
+                loading={false}
+                loadingMore={false}
+                error={null}
+                hasMore={routerPage.hasMore}
+                onLoadMore={routerPage.loadMore}
+                onReload={() => void resource.reload()}
+                scrollEnabled={false}
+                enableRefresh={false}
+                showEndOfList={false}
+                contentContainerStyle={{ paddingBottom: 0 }}
+              />
               {!data.requires_subscription ? (
                 <InfoRow label="Note" value="Your role does not require a subscription." />
               ) : null}
@@ -117,14 +188,11 @@ export default function SubscriptionScreen() {
             <Card>
               {!data.requires_subscription ? (
                 <InfoRow label="Status" value="No subscription request is needed for your role." />
-              ) : data.has_active_subscription ? (
-                <InfoRow label="Status" value="Your subscription is active. You can request renewal when it expires." />
+              ) : requestableRouters.length === 0 ? (
+                <InfoRow label="Status" value="Every assigned router is active outside the renewal window or already has a pending request." />
               ) : (
                 <>
-                  <InfoRow
-                    label="Status"
-                    value={data.pending ? 'A renewal request is already pending.' : 'Submit a request for administrator approval.'}
-                  />
+                  <InfoRow label="Status" value="Choose an expired router or one inside its renewal window. Other routers are unaffected." />
                   <View style={{ height: 12 }} />
                   <SelectChips
                     options={routerOptions}
@@ -149,8 +217,8 @@ export default function SubscriptionScreen() {
                   />
                   <View style={{ height: 12 }} />
                   <Button
-                    label={data.pending ? 'Request already pending' : 'Request subscription'}
-                    disabled={data.pending || plans.loading || planOptions.length === 0}
+                    label={selectedRouter?.expiring_soon ? 'Renew early' : 'Request renewal'}
+                    disabled={!selectedRouter || plans.loading || planOptions.length === 0}
                     loading={request.pending}
                     onPress={() => void submitRequest()}
                   />
@@ -162,15 +230,28 @@ export default function SubscriptionScreen() {
 
           <Section title="Request history">
             <Card>
-              {data.history.length ? (
-                data.history.map((item) => (
-                  <ListRow
-                    key={String(item.id)}
-                    title={item.type_label}
-                    subtitle={`${formatMoney(item.price, item.currency)} · ${formatDate(item.starts_at ?? item.created_at)} → ${formatDate(item.expires_at)}`}
-                    trailing={<Badge label={humanize(item.status)} tone={statusTone(item.status)} />}
-                  />
-                ))
+              {historyRows.length ? (
+                <PaginatedList
+                  items={historyPage.items}
+                  keyExtractor={(row) => row.key}
+                  renderItem={({ item }) => (
+                    <ListRow
+                      title={item.item.type_label}
+                      subtitle={`${formatMoney(item.item.price, item.item.currency)} · ${formatDate(item.item.starts_at ?? item.item.created_at)} → ${formatDate(item.item.expires_at)}`}
+                      trailing={<Badge label={humanize(item.item.status)} tone={statusTone(item.item.status)} />}
+                    />
+                  )}
+                  loading={false}
+                  loadingMore={false}
+                  error={null}
+                  hasMore={historyPage.hasMore}
+                  onLoadMore={historyPage.loadMore}
+                  onReload={() => void resource.reload()}
+                  scrollEnabled={false}
+                  enableRefresh={false}
+                  showEndOfList={false}
+                  contentContainerStyle={{ paddingBottom: 0 }}
+                />
               ) : (
                 <EmptyState title="No subscription requests yet" message="Requests you submit will appear here." />
               )}
@@ -180,4 +261,12 @@ export default function SubscriptionScreen() {
       ) : null}
     </Screen>
   );
+}
+
+function routerStatusLabel(status: SubscriptionRouterState['status']): string {
+  if (status === 'active') return 'Active';
+  if (status === 'pending') return 'Pending';
+  if (status === 'expiring_soon') return 'Expiring soon';
+
+  return 'Needs renewal';
 }

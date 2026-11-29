@@ -104,6 +104,111 @@ class MobileApiTest extends TestCase
         ])->assertUnprocessable();
     }
 
+    public function test_user_can_update_password_and_revoke_other_mobile_tokens(): void
+    {
+        $user = User::factory()->create([
+            'email' => 'password-update@example.test',
+            'password' => Hash::make('Currentpass1'),
+            'must_change_password' => true,
+        ]);
+        $user->assignRole('super-admin');
+        $other = User::factory()->create();
+
+        $currentToken = $user->createToken('current-device', ['*'])->plainTextToken;
+        $oldToken = $user->createToken('old-device', ['*'])->plainTextToken;
+        $otherToken = $other->createToken('other-user', ['*'])->plainTextToken;
+
+        $this->withToken($currentToken)
+            ->putJson('/api/v1/me/password', [
+                'current_password' => 'Currentpass1',
+                'password' => 'Updatedpass1',
+                'password_confirmation' => 'Updatedpass1',
+            ])
+            ->assertOk()
+            ->assertJsonPath('message', 'Password updated successfully.')
+            ->assertJsonPath('data.user.email', $user->email)
+            ->assertJsonPath('data.user.must_change_password', false);
+
+        $user->refresh();
+
+        $this->assertTrue(Hash::check('Updatedpass1', (string) $user->password));
+        $this->assertNotNull($user->password_changed_at);
+        $this->assertFalse((bool) $user->must_change_password);
+        $this->assertDatabaseCount('personal_access_tokens', 2);
+        $this->assertDatabaseHas('personal_access_tokens', [
+            'name' => 'current-device',
+            'tokenable_id' => $user->id,
+        ]);
+        $this->assertDatabaseMissing('personal_access_tokens', ['name' => 'old-device']);
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'auth.password_changed',
+            'actor_type' => $user->getMorphClass(),
+            'actor_id' => $user->id,
+        ]);
+
+        $this->withToken($oldToken)->getJson('/api/v1/me')->assertUnauthorized();
+
+        Auth::guard('sanctum')->forgetUser();
+
+        $this->withToken($currentToken)->getJson('/api/v1/me')->assertOk();
+
+        Auth::guard('sanctum')->forgetUser();
+
+        $this->withToken($otherToken)->getJson('/api/v1/me')->assertOk();
+
+        $this->postJson('/api/v1/login', [
+            'email' => $user->email,
+            'password' => 'Currentpass1',
+        ])->assertUnprocessable();
+
+        $this->postJson('/api/v1/login', [
+            'email' => $user->email,
+            'password' => 'Updatedpass1',
+        ])->assertOk();
+    }
+
+    public function test_password_update_rejects_invalid_current_and_new_passwords(): void
+    {
+        $user = User::factory()->create([
+            'password' => Hash::make('Currentpass1'),
+        ]);
+        $token = $user->createToken('phpunit', ['*'])->plainTextToken;
+
+        $this->withToken($token)
+            ->putJson('/api/v1/me/password', [
+                'current_password' => 'Wrongpass1',
+                'password' => 'Updatedpass1',
+                'password_confirmation' => 'Updatedpass1',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('current_password');
+
+        $this->withToken($token)
+            ->putJson('/api/v1/me/password', [
+                'current_password' => 'Currentpass1',
+                'password' => 'weakpass',
+                'password_confirmation' => 'weakpass',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('password');
+
+        $this->withToken($token)
+            ->putJson('/api/v1/me/password', [
+                'current_password' => 'Currentpass1',
+                'password' => 'Updatedpass1',
+                'password_confirmation' => 'Differentpass1',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('password');
+
+        $this->withToken($token)->getJson('/api/v1/me')->assertOk();
+
+        $user->refresh();
+
+        $this->assertTrue(Hash::check('Currentpass1', (string) $user->password));
+        $this->assertNull($user->password_changed_at);
+    }
+
     public function test_inactive_account_is_rejected_and_its_token_is_removed(): void
     {
         $user = User::factory()->create([
@@ -720,6 +825,14 @@ class MobileApiTest extends TestCase
             ->assertJsonPath('data.revenue.voucher_count', 3);
 
         $this->withToken($token)
+            ->getJson('/api/v1/vouchers/stats?period=last_month')
+            ->assertOk()
+            ->assertJsonPath('data.period', 'last_month')
+            ->assertJsonPath('data.total', 1)
+            ->assertJsonPath('data.revenue.total_amount', 1500)
+            ->assertJsonPath('data.revenue.voucher_count', 1);
+
+        $this->withToken($token)
             ->getJson('/api/v1/vouchers/stats?period=all')
             ->assertOk()
             ->assertJsonPath('data.period', 'all')
@@ -728,6 +841,62 @@ class MobileApiTest extends TestCase
             ->assertJsonPath('data.revenue.voucher_count', 4);
 
         $this->travelBack();
+    }
+
+    public function test_voucher_stats_router_filter_scopes_counts_and_revenue(): void
+    {
+        $agent = User::factory()->create();
+        $agent->assignRole('sales-agent');
+        $this->grantSubscription($agent);
+
+        $firstRouter = Router::factory()->create();
+        $secondRouter = Router::factory()->create();
+        $agent->routers()->attach([$firstRouter->id, $secondRouter->id]);
+
+        $firstPlan = Plan::factory()->create([
+            'router_id' => $firstRouter->id,
+            'price' => 1500,
+            'currency' => 'NGN',
+            'is_active' => true,
+        ]);
+        $secondPlan = Plan::factory()->create([
+            'router_id' => $secondRouter->id,
+            'price' => 2500,
+            'currency' => 'NGN',
+            'is_active' => true,
+        ]);
+
+        foreach (range(1, 2) as $index) {
+            Voucher::factory()->create([
+                'router_id' => $firstRouter->id,
+                'plan_id' => $firstPlan->id,
+                'provisioning_status' => 'provisioned',
+                'lifecycle_status' => 'active',
+            ]);
+        }
+
+        Voucher::factory()->create([
+            'router_id' => $secondRouter->id,
+            'plan_id' => $secondPlan->id,
+            'provisioning_status' => 'provisioned',
+            'lifecycle_status' => 'active',
+        ]);
+
+        $token = $agent->createToken('phpunit', ['*'])->plainTextToken;
+
+        $this->withToken($token)
+            ->getJson('/api/v1/vouchers/stats?period=all&router='.$firstRouter->public_id)
+            ->assertOk()
+            ->assertJsonPath('data.total', 2)
+            ->assertJsonPath('data.revenue.total_amount', 3000)
+            ->assertJsonPath('data.revenue.voucher_count', 2);
+
+        $this->withToken($token)
+            ->getJson('/api/v1/vouchers/stats?period=all&router='.$secondRouter->public_id)
+            ->assertOk()
+            ->assertJsonPath('data.total', 1)
+            ->assertJsonPath('data.revenue.total_amount', 2500)
+            ->assertJsonPath('data.revenue.voucher_count', 1);
     }
 
     public function test_overview_revenue_sums_provisioned_voucher_plan_prices_by_visible_router(): void

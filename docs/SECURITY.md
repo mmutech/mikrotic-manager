@@ -7,6 +7,8 @@
 - Super-admins bypass most permissions (except `viewCredentials` which is always denied)
 - Router access requires explicit assignment in `router_user` pivot (defense in depth)
 
+- Mobile API password updates require the current password, enforce the same 12-character mixed-case/number rule as the web app, clear any forced-change flag, revoke every other Sanctum token, and keep the current token signed in
+
 ## Router Security
 - **Credentials**: API passwords encrypted with Laravel `encrypted` cast, hidden from arrays/JSON, never displayed
 - **Rotation**: Only credential rotation allowed; no readback mechanism exists

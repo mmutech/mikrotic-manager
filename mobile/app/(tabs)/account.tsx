@@ -1,11 +1,13 @@
 import { useRouter } from 'expo-router';
-import { Alert, View } from 'react-native';
+import { Bell, LockKeyhole, Printer, ShieldCheck, Ticket, type LucideIcon } from 'lucide-react-native';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useEffect, useState } from 'react';
 
 import { api } from '@/src/api/endpoints';
 import { useAuth } from '@/src/auth/AuthContext';
 import { canApproveSubscriptions, roleLabel } from '@/src/auth/permissions';
 import {
+  Avatar,
   Badge,
   Button,
   Card,
@@ -25,6 +27,7 @@ import { formatDate, statusTone } from '@/src/format';
 import {
   isPushEnabled,
   isPushSupported,
+  openPushSettings,
   setPushNotificationsEnabled,
 } from '@/src/notifications/pushNotifications';
 import {
@@ -32,6 +35,7 @@ import {
   checkForAppUpdate,
   reloadForAppUpdate,
 } from '@/src/updates/appUpdates';
+import { theme } from '@/src/theme';
 
 export default function AccountScreen() {
   const router = useRouter();
@@ -55,9 +59,10 @@ export default function AccountScreen() {
   }, [user?.id, user?.notifications_enabled]);
 
   const subscription = useResource(() => api.subscription.mine(), []);
-  const admins = useResource(
-    async () => (isAdmin ? api.subscription.index({ per_page: 10 }) : null),
-    [isAdmin],
+  const subscriptionRouters = subscription.data?.routers ?? [];
+  const subscriptionHasExpiredRouter = subscriptionRouters.some((item) => item.status === 'needs_renewal');
+  const subscriptionExpiringSoon = subscriptionRouters.some(
+    (item) => item.expiring_soon || item.status === 'expiring_soon',
   );
 
   const signOut = useAction(logout);
@@ -102,6 +107,17 @@ export default function AccountScreen() {
         setNotice(value ? 'Push notifications enabled.' : 'Push notifications turned off.');
       } else {
         setNotice('Allow notifications in your device settings, then try again.');
+
+        if (value) {
+          Alert.alert(
+            'Notifications blocked',
+            'Allow NetVouch notifications in your device settings, then turn the switch on again.',
+            [
+              { text: 'Not now' },
+              { text: 'Open settings', onPress: () => void openPushSettings() },
+            ],
+          );
+        }
       }
     } finally {
       setSavingNotifications(false);
@@ -135,35 +151,93 @@ export default function AccountScreen() {
     }
   }
 
+  const subscriptionStatus = subscriptionHasExpiredRouter
+    ? subscription.data?.has_active_subscription
+      ? 'Partially active'
+      : 'Needs renewal'
+    : subscriptionExpiringSoon
+      ? 'Expiring soon'
+      : subscription.data?.has_active_subscription
+        ? 'Active'
+        : 'Pending';
+  const subscriptionTone = statusTone(
+    subscriptionHasExpiredRouter
+      ? 'expired'
+      : subscriptionExpiringSoon
+        ? 'expiring'
+        : subscription.data?.has_active_subscription
+          ? 'active'
+          : 'pending',
+  );
+
   return (
-    <Screen header={<PageHeader back title={roleLabel(user)} subtitle={user?.email ?? 'Signed in'} />}>
+    <Screen
+      header={<PageHeader back title="My account" subtitle={roleLabel(user) ?? 'Signed in'} />}>
       {notice ? (
-        <Card>
-          <InfoRow label="Result" value={notice} />
+        <Card style={styles.noticeCard}>
+          <Text style={styles.noticeText}>{notice}</Text>
         </Card>
       ) : null}
 
-      <Section title="Profile">
-        <Card>
-          <InfoRow label="Name" value={user?.name ?? '—'} />
-          <InfoRow label="Email" value={user?.email ?? '—'} />
-          <InfoRow label="Phone" value={user?.phone ?? '—'} />
-          <InfoRow label="Status" value={<Badge label={user?.status ?? 'active'} tone={statusTone(user?.status)} />} />
-          <InfoRow label="Roles" value={user?.roles.join(', ') || '—'} />
+      <Card style={styles.profileCard}>
+        <View style={styles.profileHeader}>
+          <Avatar name={user?.name} size={58} />
+          <View style={styles.profileIdentity}>
+            <Text style={styles.profileName}>{user?.name ?? 'Account'}</Text>
+            <Text style={styles.profileEmail}>{user?.email ?? 'Signed in'}</Text>
+            <View style={styles.badgeRow}>
+              <Badge label={roleLabel(user)} tone="neutral" />
+              <Badge label={user?.status ?? 'active'} tone={statusTone(user?.status)} />
+            </View>
+          </View>
+        </View>
+        <View style={styles.profileDivider} />
+        <View style={styles.profileMeta}>
+          <InfoRow label="Phone" value={user?.phone || '—'} />
+          <InfoRow label="Member since" value={formatDate(user?.created_at)} />
+        </View>
+      </Card>
+
+      <Section title="Quick actions">
+        <Card style={styles.quickCard}>
+          <View style={styles.quickGrid}>
+            <QuickAction
+              icon={LockKeyhole}
+              label="Change password"
+              caption="Update credentials"
+              onPress={() => router.push('/change-password')}
+            />
+            <QuickAction
+              icon={Printer}
+              label="Printer"
+              caption="Bluetooth and paper size"
+              onPress={() => router.push('/printer-settings')}
+            />
+            <QuickAction
+              icon={Bell}
+              label="Notifications"
+              caption="Alerts and history"
+              onPress={() => router.push('/notifications')}
+            />
+            <QuickAction
+              icon={Ticket}
+              label="Subscription"
+              caption="Renewal and history"
+              onPress={() => router.push('/subscription')}
+            />
+            {isAdmin ? (
+              <QuickAction
+                icon={ShieldCheck}
+                label="Requests"
+                caption="Subscription approvals"
+                onPress={() => router.push('/subscription-requests')}
+              />
+            ) : null}
+          </View>
         </Card>
       </Section>
 
-      <Section title="Printing">
-        <Card>
-          <ListRow
-            title="Bluetooth printer"
-            subtitle="Select a printer and paper width for voucher printing"
-            onPress={() => router.push('/printer-settings')}
-          />
-        </Card>
-      </Section>
-
-      <Section title="Notifications">
+      <Section title="Preferences">
         <Card>
           {isPushSupported() ? (
             <SwitchRow
@@ -175,16 +249,7 @@ export default function AccountScreen() {
           ) : (
             <InfoRow label="Push notifications" value="Not available on this platform" />
           )}
-          <ListRow
-            title="Notification history"
-            subtitle="Review alerts and unread items"
-            onPress={() => router.push('/notifications')}
-          />
-        </Card>
-      </Section>
-
-      <Section title="App updates">
-        <Card>
+          <View style={styles.rowDivider} />
           <ListRow
             title="Check for updates"
             subtitle={
@@ -201,57 +266,36 @@ export default function AccountScreen() {
       <Section title="Subscription">
         <Card>
           {subscription.loading && !subscription.data ? <LoadingState /> : null}
-          {subscription.error ? <ErrorState message={subscription.error.message} onRetry={() => void subscription.reload()} /> : null}
+          {subscription.error ? (
+            <ErrorState message={subscription.error.message} onRetry={() => void subscription.reload()} />
+          ) : null}
           {subscription.data ? (
             <>
-              <ListRow
-                title="Manage subscription"
-                subtitle="Request renewal and view history"
-                onPress={() => router.push('/subscription')}
-              />
-              <View style={{ height: 12 }} />
-              <Badge
-                label={subscription.data.has_active_subscription ? 'Active' : subscription.data.pending ? 'Pending' : 'Needs renewal'}
-                tone={statusTone(subscription.data.has_active_subscription ? 'active' : subscription.data.pending ? 'pending' : 'expired')}
-              />
-              <View style={{ height: 12 }} />
-              <InfoRow label="Requires subscription" value={subscription.data.requires_subscription ? 'Yes' : 'No'} />
-              <InfoRow label="Type" value={subscription.data.active?.type_label ?? '—'} />
+              <View style={styles.subscriptionHeader}>
+                <Badge label={subscriptionStatus ?? 'Pending'} tone={subscriptionTone} />
+                <Text style={styles.subscriptionType}>{subscription.data.active?.type_label ?? 'No active plan'}</Text>
+              </View>
+              <View style={styles.rowDivider} />
               <InfoRow label="Active until" value={formatDate(subscription.data.active?.expires_at)} />
+              <InfoRow
+                label="Routers ready to renew"
+                value={String(subscriptionRouters.filter((item) => item.can_request).length)}
+              />
+              <View style={styles.subscriptionAction}>
+                <Button
+                  label="Manage subscription"
+                  variant="secondary"
+                  compact
+                  onPress={() => router.push('/subscription')}
+                />
+              </View>
             </>
           ) : null}
         </Card>
       </Section>
 
-      {isAdmin ? (
-        <Section title="Subscribers">
-          <Card>
-            <ListRow
-              title="Subscription requests"
-              subtitle="Review pending, approved, and rejected requests"
-              onPress={() => router.push('/subscription-requests')}
-            />
-            {admins.loading && !admins.data ? <LoadingState label="Loading subscribers…" /> : null}
-            {admins.error ? <ErrorState message={admins.error.message} onRetry={() => void admins.reload()} /> : null}
-            {admins.data?.items.length ? (
-              admins.data.items.map((admin) => (
-                <ListRow
-                  key={String(admin.id)}
-                  title={admin.name}
-                  subtitle={`${admin.email} · ${admin.has_active_subscription ? 'active subscription' : 'needs subscription'}`}
-                  trailing={<Badge label={admin.status ?? 'active'} tone={statusTone(admin.status)} />}
-                  onPress={() => router.push(`/subscriptions/${admin.id}`)}
-                />
-              ))
-            ) : admins.data ? (
-              <ListRow title="No subscribers found." subtitle="" />
-            ) : null}
-          </Card>
-        </Section>
-      ) : null}
-
       <Section title="Session">
-        <Card>
+        <Card style={styles.sessionCard}>
           <Button
             label="Sign out"
             variant="secondary"
@@ -260,17 +304,22 @@ export default function AccountScreen() {
             onPress={() => setConfirmation('logout')}
           />
           {signOut.error ? <ErrorState message={signOut.error.message} /> : null}
-          <View style={{ height: 12 }} />
+         
+        </Card>
+         
           <Button
-            label="Delete Account"
+            label="Delete account"
             variant="danger"
             loading={deactivateAccountAction.pending}
             disabled={confirmation !== null}
             onPress={() => setConfirmation('deactivate')}
           />
-          {deactivateAccountAction.error ? <ErrorState message={deactivateAccountAction.error.message} /> : null}
-          <InfoRow label="Effect" value="Deactivates your account, destroys all tokens, and signs you out of every device." />
-        </Card>
+          {deactivateAccountAction.error ? (
+            <ErrorState message={deactivateAccountAction.error.message} />
+          ) : null}
+          <Text style={styles.sessionHint}>
+            Deleting your account will deactivate it, and sign you out.
+          </Text>
       </Section>
 
       <ConfirmModal
@@ -290,3 +339,152 @@ export default function AccountScreen() {
     </Screen>
   );
 }
+
+function QuickAction({
+  icon: Icon,
+  label,
+  caption,
+  onPress,
+}: {
+  icon: LucideIcon;
+  label: string;
+  caption: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={({ pressed }) => [styles.quickAction, pressed ? styles.quickActionPressed : null]}>
+      <View style={styles.quickIcon}>
+        <Icon size={19} color={theme.colors.primary} />
+      </View>
+      <Text style={styles.quickLabel}>{label}</Text>
+      <Text style={styles.quickCaption} numberOfLines={2}>
+        {caption}
+      </Text>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  noticeCard: {
+    backgroundColor: theme.colors.primarySoft,
+    borderColor: theme.colors.primary,
+  },
+  noticeText: {
+    color: theme.colors.primaryDark,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  profileCard: {
+    padding: theme.spacing.lg,
+  },
+  profileHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.md,
+  },
+  profileIdentity: {
+    flex: 1,
+    minWidth: 0,
+  },
+  profileName: {
+    color: theme.colors.text,
+    fontSize: 18,
+    fontWeight: '700',
+  },
+  profileEmail: {
+    marginTop: 2,
+    color: theme.colors.muted,
+    fontSize: 13,
+  },
+  badgeRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: theme.spacing.xxs,
+    marginTop: theme.spacing.xs,
+  },
+  profileDivider: {
+    height: 1,
+    backgroundColor: theme.colors.border,
+    marginVertical: theme.spacing.md,
+  },
+  profileMeta: {
+    gap: theme.spacing.xs,
+  },
+  quickCard: {
+    padding: theme.spacing.sm,
+  },
+  quickGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: theme.spacing.sm,
+  },
+  quickAction: {
+    flex: 1,
+    minWidth: 128,
+    minHeight: 104,
+    borderRadius: theme.radius.md,
+    backgroundColor: theme.colors.surfaceMuted,
+    padding: theme.spacing.md,
+  },
+  quickActionPressed: {
+    opacity: 0.7,
+  },
+  quickIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: theme.radius.sm,
+    backgroundColor: theme.colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: theme.spacing.sm,
+  },
+  quickLabel: {
+    color: theme.colors.text,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  quickCaption: {
+    marginTop: 2,
+    color: theme.colors.muted,
+    fontSize: 12,
+  },
+  rowDivider: {
+    height: 1,
+    backgroundColor: theme.colors.border,
+    marginVertical: theme.spacing.sm,
+  },
+  subscriptionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: theme.spacing.sm,
+  },
+  subscriptionType: {
+    flex: 1,
+    textAlign: 'right',
+    color: theme.colors.text,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  subscriptionAction: {
+    marginTop: theme.spacing.md,
+  },
+  sessionCard: {
+    padding: theme.spacing.lg,
+  },
+  sessionDivider: {
+    height: 1,
+    backgroundColor: theme.colors.border,
+    marginVertical: theme.spacing.md,
+  },
+  sessionHint: {
+    marginTop: theme.spacing.md,
+    color: theme.colors.muted,
+    fontSize: 12,
+    lineHeight: 18,
+  },
+});

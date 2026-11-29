@@ -36,6 +36,21 @@ const TAB_ROUTES: Array<{ path: string; href: RouterHref }> = [
   { path: '/plans', href: '/(tabs)/plans' },
   { path: '/account', href: '/(tabs)/account' },
 ];
+const NAV_ROUTES: Array<{ paths: string[]; prefixes?: string[]; href: RouterHref }> = [
+  ...TAB_ROUTES.map((route) => ({
+    paths: route.path === '/'
+      ? ['/', '/index', '/(tabs)']
+      : [route.path, `/(tabs)${route.path}`],
+    prefixes: route.path === '/' ? undefined : [`${route.path}/`],
+    href: route.href,
+  })),
+  { paths: ['/subscription', '/subscriptions'], prefixes: ['/subscriptions/'], href: '/subscription' },
+  { paths: ['/subscription-requests'], href: '/subscription-requests' },
+  { paths: ['/notifications'], href: '/notifications' },
+  { paths: ['/reports'], href: '/reports' },
+  { paths: ['/router-status'], href: '/router-status' },
+  { paths: ['/printer-settings'], href: '/printer-settings' },
+];
 const SWIPE_EDGE = 40;
 const SWIPE_DISTANCE = 60;
 const PULL_ZONE = 120;
@@ -99,19 +114,32 @@ export function Screen({
           return;
         }
 
-        const tabIndex = TAB_ROUTES.findIndex(
-          (route) =>
-            route.path === pathname
-            || (route.path === '/' && (pathname === '/index' || pathname === '/(tabs)')),
-        );
+        if (pathname.startsWith('/login') || pathname.startsWith('/+not-found')) {
+          return;
+        }
 
-        if (tabIndex >= 0) {
+        const routeIndex = NAV_ROUTES.findIndex(
+          (route) =>
+            route.paths.includes(pathname)
+            || route.prefixes?.some((prefix) => pathname.startsWith(prefix)),
+        );
+        const onTopLevelRoute = NAV_ROUTES.some((route) => route.paths.includes(pathname));
+        const onPushedScreen = routeIndex >= 0 && !onTopLevelRoute;
+
+        // A right swipe starting from the left edge still acts as Back on detail
+        // and other pushed screens, even though they map to a navigation entry.
+        if (onPushedScreen && gesture.dx > 0 && gesture.x0 <= SWIPE_EDGE && router.canGoBack()) {
+          router.back();
+          return;
+        }
+
+        if (routeIndex >= 0) {
           const nextIndex =
             gesture.dx < 0
-              ? (tabIndex + 1) % TAB_ROUTES.length
-              : (tabIndex - 1 + TAB_ROUTES.length) % TAB_ROUTES.length;
+              ? (routeIndex + 1) % NAV_ROUTES.length
+              : (routeIndex - 1 + NAV_ROUTES.length) % NAV_ROUTES.length;
 
-          router.push(TAB_ROUTES[nextIndex].href);
+          router.push(NAV_ROUTES[nextIndex].href);
           return;
         }
 

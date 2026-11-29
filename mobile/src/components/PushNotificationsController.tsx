@@ -5,6 +5,7 @@ import { useAuth } from '@/src/auth/AuthContext';
 import {
   addNotificationResponseListener,
   configurePushNotifications,
+  hasPushPermission,
   isPushPreferenceEnabled,
   registerForPushNotifications,
 } from '@/src/notifications/pushNotifications';
@@ -30,11 +31,15 @@ export function PushNotificationsController() {
   useEffect(() => {
     if (!userId) return;
 
-    void isPushPreferenceEnabled().then((enabled) => {
-      if (enabled) {
-        void registerForPushNotifications();
+    void (async () => {
+      const enabled = await isPushPreferenceEnabled();
+
+      // Only register silently on launch. The permission prompt is triggered by
+      // the Account switch so it appears in response to a direct user action.
+      if (enabled && await hasPushPermission()) {
+        await registerForPushNotifications({ prompt: false });
       }
-    });
+    })();
   }, [userId]);
 
   useEffect(() => addNotificationResponseListener((data) => {

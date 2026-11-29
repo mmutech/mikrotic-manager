@@ -48,11 +48,29 @@ export interface SubscriptionPlanOption {
   currency: string;
 }
 
+export interface SubscriptionRouterState {
+  id: Identifier;
+  public_id?: string | null;
+  name: string;
+  status: 'active' | 'pending' | 'expiring_soon' | 'needs_renewal';
+  has_active: boolean;
+  has_pending: boolean;
+  expiring_soon?: boolean;
+  days_remaining?: number | null;
+  expires_at?: string | null;
+  can_request: boolean;
+  active: Subscription | null;
+  pending: Subscription | null;
+}
+
 export interface SubscriptionOverview {
   requires_subscription: boolean;
   has_active_subscription: boolean;
   active: Subscription | null;
   pending: boolean;
+  pending_count?: number;
+  needs_renewal?: boolean;
+  routers: SubscriptionRouterState[];
   history: Subscription[];
 }
 
@@ -64,7 +82,8 @@ export interface SubscriptionRequest {
   status_label?: string | null;
   roles: string[];
   has_active_subscription: boolean;
-  subscription: Subscription;
+  subscription: Subscription | null;
+  subscriptions?: Subscription[];
 }
 
 export interface RouterRecord {
@@ -203,7 +222,7 @@ export interface Voucher {
   created_at?: string | null;
 }
 
-export type VoucherStatsPeriod = 'today' | 'week' | 'month' | 'all';
+export type VoucherStatsPeriod = 'today' | 'week' | 'month' | 'last_month' | 'all';
 
 export interface VoucherRevenue {
   period?: VoucherStatsPeriod;

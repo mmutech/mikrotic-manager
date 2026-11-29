@@ -49,13 +49,7 @@ new #[Layout('layouts::app')] #[Title('Manage subscription')] class extends Comp
         $router = null;
 
         if ($validated['routerId'] ?? null) {
-            $router = Router::query()
-                ->visibleTo(auth()->user(), false)
-                ->where(function ($query) use ($validated): void {
-                    $query->where('public_id', $validated['routerId'])
-                        ->orWhere('id', $validated['routerId']);
-                })
-                ->firstOrFail();
+            $router = $this->resolveRouter($validated['routerId']);
         }
 
         $service->activate($this->user, SubscriptionType::from($validated['type']), router: $router);
@@ -90,7 +84,7 @@ new #[Layout('layouts::app')] #[Title('Manage subscription')] class extends Comp
             ->where('status', 'pending')
             ->firstOrFail();
 
-        $service->reject($this->user, $pending->router);
+        $service->rejectRequest($pending);
 
         session()->flash('status', 'Subscription request rejected.');
         $this->redirectRoute('subscriptions.manage', navigate: true);
@@ -115,10 +109,31 @@ new #[Layout('layouts::app')] #[Title('Manage subscription')] class extends Comp
         $this->showDeactivateConfirmation = false;
     }
 
+    private function resolveRouter(string $identifier): Router
+    {
+        /** @var User $actor */
+        $actor = auth()->user();
+
+        return Router::query()
+            ->visibleTo($actor, false)
+            ->where(function ($query) use ($identifier): void {
+                $query->where('public_id', $identifier);
+
+                if (is_numeric($identifier)) {
+                    $query->orWhere('id', (int) $identifier);
+                }
+            })
+            ->firstOrFail();
+    }
+
     public function render(SubscriptionPricingService $pricing)
     {
         return $this->view([
-            'subscription' => $this->user->activeSubscription(),
+            'activeSubscriptions' => $this->user->subscriptions()
+                ->where('status', 'active')
+                ->where('expires_at', '>', now())
+                ->orderBy('expires_at')
+                ->get(),
             'pendingRequests' => $this->user->subscriptions()->where('status', 'pending')->latest()->get(),
             'history' => $this->user->subscriptions()->latest()->limit(20)->get(),
             'plans' => $pricing->options(),
@@ -136,24 +151,34 @@ new #[Layout('layouts::app')] #[Title('Manage subscription')] class extends Comp
         <p class="text-sm text-slate-500">{{ $user->email }}</p>
     </div>
 
-    @if ($subscription)
-        <div class="mm-card p-6">
-            <p class="text-sm font-semibold text-slate-900">Active until {{ $subscription->expires_at->format('Y-m-d') }}</p>
-            <p class="mt-1 text-sm text-slate-600">{{ $subscription->typeLabel() }} · {{ $subscription->router?->name ?? 'No router' }} · {{ $subscription->daysRemaining() }} days remaining · {{ $subscription->currency }} {{ number_format($subscription->amount, 2) }}</p>
-            <button wire:click="openDeactivateConfirmation" class="mm-btn-danger mt-4">Deactivate</button>
-        </div>
-    @else
-        <div class="mm-card p-6">
-            <p class="text-sm text-slate-600">No active subscription.</p>
-        </div>
-    @endif
+    <div class="mm-card p-6">
+        <p class="text-sm font-semibold text-slate-900">Active subscriptions by router</p>
+        @forelse ($activeSubscriptions as $active)
+            <div class="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 px-4 py-3">
+                <div>
+                    <p class="text-sm font-semibold text-slate-900">{{ $active->router?->name ?? 'No router' }}</p>
+                    <p class="mt-0.5 text-xs text-slate-500">
+                        {{ $active->typeLabel() }} · Active until {{ $active->expires_at->format('Y-m-d') }} ·
+                        {{ $active->daysRemaining() }} days remaining ·
+                        {{ $active->currency }} {{ number_format($active->amount, 2) }}
+                    </p>
+                </div>
+                <span class="mm-badge bg-emerald-50 text-emerald-700 ring-emerald-600/20">Active</span>
+            </div>
+        @empty
+            <p class="mt-3 text-sm text-slate-600">No active subscription.</p>
+        @endforelse
+        @if ($activeSubscriptions->isNotEmpty())
+            <button wire:click="openDeactivateConfirmation" class="mm-btn-danger mt-4">Deactivate all</button>
+        @endif
+    </div>
 
     @if ($showDeactivateConfirmation)
         <div class="fixed inset-0 z-[60] flex items-end justify-center bg-slate-950/60 p-0 backdrop-blur-sm sm:items-center sm:p-6" role="dialog" aria-modal="true" aria-labelledby="deactivate-subscription-title">
             <button type="button" class="absolute inset-0 h-full w-full cursor-default" wire:click="closeDeactivateConfirmation" aria-label="Cancel deactivation"></button>
             <div class="relative z-10 w-full rounded-t-3xl bg-white p-5 shadow-2xl sm:max-w-lg sm:rounded-3xl sm:p-6">
-                <h2 id="deactivate-subscription-title" class="text-lg font-semibold text-slate-900">Deactivate subscription?</h2>
-                <p class="mt-3 text-sm leading-6 text-slate-600">This subscription will stop being active immediately.</p>
+                <h2 id="deactivate-subscription-title" class="text-lg font-semibold text-slate-900">Deactivate all subscriptions?</h2>
+                <p class="mt-3 text-sm leading-6 text-slate-600">Every active subscription for this user will stop immediately.</p>
                 <div class="mt-6 flex justify-end gap-2">
                     <button type="button" wire:click="closeDeactivateConfirmation" class="mm-btn-secondary">Cancel</button>
                     <button type="button" wire:click="deactivate" wire:loading.attr="disabled" class="mm-btn-danger">Deactivate</button>

@@ -8,6 +8,8 @@ import {
   Text,
   View,
   type ListRenderItem,
+  type StyleProp,
+  type ViewStyle,
 } from 'react-native';
 
 import { ErrorState, LoadingState } from '@/src/components/ui';
@@ -30,6 +32,11 @@ export function PaginatedList<T>({
   onReload,
   loadingLabel = 'Loading…',
   emptyLabel = 'No records found.',
+  scrollEnabled = true,
+  enableRefresh = true,
+  showEndOfList = true,
+  style,
+  contentContainerStyle,
 }: {
   items: T[];
   renderItem: ListRenderItem<T>;
@@ -46,6 +53,11 @@ export function PaginatedList<T>({
   onReload: () => void | Promise<unknown>;
   loadingLabel?: string;
   emptyLabel?: string;
+  scrollEnabled?: boolean;
+  enableRefresh?: boolean;
+  showEndOfList?: boolean;
+  style?: StyleProp<ViewStyle>;
+  contentContainerStyle?: StyleProp<ViewStyle>;
 }) {
   const { refreshing, refreshAll } = useRefresh();
 
@@ -70,7 +82,7 @@ export function PaginatedList<T>({
                 onRetry={() => void onLoadMore()}
               />
             </View>
-          ) : items.length > 0 && !hasMore ? (
+          ) : items.length > 0 && !hasMore && showEndOfList ? (
             <View style={styles.footer}>
               <Text style={styles.footerText}>End of list</Text>
             </View>
@@ -87,13 +99,13 @@ export function PaginatedList<T>({
         )
       }
       onEndReached={() => {
-        if (hasMore && !loading && !loadingMore && !loadMoreError) {
+        if (scrollEnabled && hasMore && !loading && !loadingMore && !loadMoreError) {
           void onLoadMore();
         }
       }}
       onEndReachedThreshold={0.35}
       refreshControl={
-        Platform.OS === 'web' ? undefined : (
+        !enableRefresh || Platform.OS === 'web' ? undefined : (
           <RefreshControl
             refreshing={refreshing}
             onRefresh={() => void refreshAll()}
@@ -102,8 +114,9 @@ export function PaginatedList<T>({
           />
         )
       }
-      style={styles.list}
-      contentContainerStyle={styles.content}
+      scrollEnabled={scrollEnabled}
+      style={[styles.list, style]}
+      contentContainerStyle={[styles.content, contentContainerStyle]}
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
       initialNumToRender={10}

@@ -16,7 +16,9 @@ import {
   SelectChips,
   TextField,
 } from '@/src/components/ui';
+import { PaginatedList } from '@/src/components/PaginatedList';
 import { useAction } from '@/src/hooks/useAction';
+import { useLocalPagination } from '@/src/hooks/useLocalPagination';
 import { useResource } from '@/src/hooks/useResource';
 import { statusTone } from '@/src/format';
 import type { Voucher } from '@/src/types';
@@ -35,6 +37,11 @@ export default function GenerateVouchersScreen() {
       : Promise.resolve(null)),
     [routerId],
   );
+  const generatedRows = (generated ?? []).map((voucher) => ({
+    key: String(voucher.id),
+    voucher,
+  }));
+  const generatedPage = useLocalPagination(generatedRows, 10);
 
   const generate = useAction(async (): Promise<Voucher[]> => {
     const vouchers = await api.vouchers.generate({
@@ -118,25 +125,42 @@ export default function GenerateVouchersScreen() {
       {generated ? (
         <Section title={`Generated credentials (${generated.length})`}>
           <Card>
-            {generated.map((voucher) => (
-              <ListRow
-                key={String(voucher.id)}
-                title={voucher.username}
-                subtitle={`Password: ${voucher.password ?? voucher.username}`}
-                trailing={
-                  <View style={{ flexDirection: 'row', gap: 4 }}>
-                    <Badge
-                      label={voucher.lifecycle_label ?? voucher.lifecycle_status ?? 'Available'}
-                      tone={statusTone(voucher.lifecycle_status ?? 'available')}
-                    />
-                    <Badge
-                      label={voucher.provisioning_label ?? voucher.provisioning_status ?? 'pending'}
-                      tone={statusTone(voucher.provisioning_status)}
-                    />
-                  </View>
-                }
-              />
-            ))}
+            <PaginatedList
+              items={generatedPage.items}
+              keyExtractor={(row) => row.key}
+              renderItem={({ item }) => {
+                const voucher = item.voucher;
+
+                return (
+                  <ListRow
+                    title={voucher.username}
+                    subtitle={`Password: ${voucher.password ?? voucher.username}`}
+                    trailing={
+                      <View style={{ flexDirection: 'row', gap: 4 }}>
+                        <Badge
+                          label={voucher.lifecycle_label ?? voucher.lifecycle_status ?? 'Available'}
+                          tone={statusTone(voucher.lifecycle_status ?? 'available')}
+                        />
+                        <Badge
+                          label={voucher.provisioning_label ?? voucher.provisioning_status ?? 'pending'}
+                          tone={statusTone(voucher.provisioning_status)}
+                        />
+                      </View>
+                    }
+                  />
+                );
+              }}
+              loading={false}
+              loadingMore={false}
+              error={null}
+              hasMore={generatedPage.hasMore}
+              onLoadMore={generatedPage.loadMore}
+              onReload={() => undefined}
+              scrollEnabled={false}
+              enableRefresh={false}
+              showEndOfList={false}
+              contentContainerStyle={{ paddingBottom: 0 }}
+            />
           </Card>
         </Section>
       ) : null}

@@ -105,6 +105,25 @@ class User extends Authenticatable
         return $query->latest('expires_at')->first();
     }
 
+    public function pendingSubscription(?Router $router = null): ?Subscription
+    {
+        $query = $this->subscriptions()->where('status', 'pending');
+
+        if ($router !== null) {
+            $query->where(function ($query) use ($router): void {
+                $query->whereNull('router_id')
+                    ->orWhere('router_id', $router->getKey());
+            });
+        }
+
+        return $query->latest()->first();
+    }
+
+    public function hasPendingSubscription(?Router $router = null): bool
+    {
+        return $this->pendingSubscription($router) !== null;
+    }
+
     public function requiresSubscription(): bool
     {
         return $this->hasRole(Roles::SUBSCRIBERS);
@@ -124,6 +143,70 @@ class User extends Authenticatable
         }
 
         return $this->activeSubscription($router) !== null;
+    }
+
+    /**
+     * Renewal is allowed for expired routers and for active subscriptions that
+     * have entered their final renewal window. A pending request for the same
+     * router still blocks another request.
+     */
+    public function canRequestSubscriptionFor(Router $router): bool
+    {
+        if ($this->hasPendingSubscription($router)) {
+            return false;
+        }
+
+        $active = $this->activeSubscription($router);
+
+        return $active === null || $active->isExpiringSoon();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function subscriptionStateFor(Router $router): array
+    {
+        $active = $this->activeSubscription($router);
+        $pending = $this->pendingSubscription($router);
+        $expiringSoon = $active?->isExpiringSoon() ?? false;
+
+        return [
+            'id' => $router->getKey(),
+            'public_id' => $router->public_id,
+            'name' => $router->name,
+            'active' => $active,
+            'pending' => $pending,
+            'has_active' => $active !== null,
+            'has_pending' => $pending !== null,
+            'expiring_soon' => $expiringSoon,
+            'days_remaining' => $active?->daysRemaining(),
+            'can_request' => $this->canRequestSubscriptionFor($router),
+            'status' => $pending !== null
+                ? 'pending'
+                : ($active !== null
+                    ? ($expiringSoon ? 'expiring_soon' : 'active')
+                    : 'needs_renewal'),
+        ];
+    }
+
+    /**
+     * Every router the user may renew, with its own subscription state. Legacy
+     * subscriptions with a null router_id count as covering every router.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function subscriptionStatesByRouter(): array
+    {
+        if ($this->isSuperAdmin() || ! $this->requiresSubscription()) {
+            return [];
+        }
+
+        return Router::query()
+            ->visibleTo($this, false)
+            ->orderBy('name')
+            ->get()
+            ->map(fn (Router $router): array => $this->subscriptionStateFor($router))
+            ->all();
     }
 
     public function isActive(): bool
