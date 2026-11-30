@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Enums\ProvisioningStatus;
+use App\Enums\VoucherLifecycleStatus;
 use App\Models\User;
 use App\Models\Voucher;
 use App\Services\Vouchers\VoucherProvisioningService;
@@ -55,7 +56,15 @@ class ProvisionVoucherJob implements ShouldQueue
             ProvisioningStatus::Queued,
             ProvisioningStatus::Provisioning,
         ], true)) {
+            $lifecycleStatus = in_array($voucher->lifecycle_status, [
+                VoucherLifecycleStatus::Available,
+                VoucherLifecycleStatus::Pending,
+            ], true)
+                ? VoucherLifecycleStatus::Pending
+                : $voucher->lifecycle_status;
+
             $voucher->update([
+                'lifecycle_status' => $lifecycleStatus,
                 'provisioning_status' => ProvisioningStatus::Failed,
                 'provisioning_error' => $exception?->getMessage() ?: 'Voucher provisioning failed after all attempts.',
             ]);

@@ -25,7 +25,7 @@ new #[Layout('layouts::app')] #[Title('Plans')] class extends Component
 
         $user = auth()->user();
         if (! $user->isSuperAdmin()) {
-            $query->whereIn('router_id', $user->routers()->pluck('routers.id'));
+            $query->whereIn('router_id', $user->accessibleRouterIds());
         }
 
         if ($this->search !== '') {

@@ -126,7 +126,7 @@ final class ReportService
         $query = $this->scopeVoucherPeriod(
             $this->vouchersQuery($user)
                 ->join('plans', 'plans.id', '=', 'vouchers.plan_id')
-                ->where('vouchers.provisioning_status', 'provisioned'),
+                ->where('vouchers.lifecycle_status', 'active'),
             $period,
         );
 

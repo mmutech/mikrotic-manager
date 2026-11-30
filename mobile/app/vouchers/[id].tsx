@@ -166,7 +166,7 @@ export default function VoucherDetailScreen() {
                 disabled={voucher.provisioning_status === 'disabled' || voucher.provisioning_status === 'removed' || voucher.lifecycle_status === 'revoked'}
                 onPress={() => setConfirmRevokeOpen(true)}
               />
-              {voucher.actions?.print !== false ? (
+              {voucher.actions?.print !== false && voucher.can_be_printed !== false ? (
                 <>
                   <View style={{ height: 10 }} />
                   <Button

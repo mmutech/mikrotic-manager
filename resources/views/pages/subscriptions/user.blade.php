@@ -43,18 +43,13 @@ new #[Layout('layouts::app')] #[Title('Manage subscription')] class extends Comp
         $this->authorize('viewAny', User::class);
         $validated = $this->validate([
             'type' => ['required', Rule::enum(SubscriptionType::class)],
-            'routerId' => ['sometimes', 'string', 'max:64'],
+            'routerId' => ['required', 'string', 'max:64'],
         ]);
 
-        $router = null;
+        $router = $this->resolveRouter($validated['routerId']);
+        $subscription = $service->activate($this->user, SubscriptionType::from($validated['type']), router: $router);
 
-        if ($validated['routerId'] ?? null) {
-            $router = $this->resolveRouter($validated['routerId']);
-        }
-
-        $service->activate($this->user, SubscriptionType::from($validated['type']), router: $router);
-
-        session()->flash('status', 'Subscription activated until '.$this->user->fresh()->activeSubscription()?->expires_at?->format('Y-m-d').'.');
+        session()->flash('status', 'Subscription for '.$router->name.' activated until '.$subscription->expires_at->format('Y-m-d').'.');
         $this->redirectRoute('subscriptions.manage', navigate: true);
     }
 
@@ -69,9 +64,10 @@ new #[Layout('layouts::app')] #[Title('Manage subscription')] class extends Comp
 
         // Mirror the API approval path: the server-selected plan price is
         // applied when the request is approved, not a client-supplied amount.
-        $service->activate($this->user, $pending->type, router: $pending->router);
+        $router = $pending->router ?? $this->resolveRouter($this->routerId);
+        $service->activate($this->user, $pending->type, router: $router);
 
-        session()->flash('status', 'Requested '.$pending->typeLabel().' subscription activated'.($pending->router ? ' for '.$pending->router->name : '').'.');
+        session()->flash('status', 'Requested '.$pending->typeLabel().' subscription activated for '.$router->name.'.');
         $this->redirectRoute('subscriptions.manage', navigate: true);
     }
 
@@ -93,8 +89,13 @@ new #[Layout('layouts::app')] #[Title('Manage subscription')] class extends Comp
     public function deactivate(SubscriptionService $service): void
     {
         $this->authorize('viewAny', User::class);
-        $service->deactivate($this->user);
-        session()->flash('status', 'Subscription deactivated.');
+        $validated = $this->validate([
+            'routerId' => ['required', 'string', 'max:64'],
+        ]);
+
+        $router = $this->resolveRouter($validated['routerId']);
+        $service->deactivate($this->user, $router);
+        session()->flash('status', 'Subscription for '.$router->name.' deactivated.');
         $this->redirectRoute('subscriptions.manage', navigate: true);
     }
 
@@ -169,7 +170,7 @@ new #[Layout('layouts::app')] #[Title('Manage subscription')] class extends Comp
             <p class="mt-3 text-sm text-slate-600">No active subscription.</p>
         @endforelse
         @if ($activeSubscriptions->isNotEmpty())
-            <button wire:click="openDeactivateConfirmation" class="mm-btn-danger mt-4">Deactivate all</button>
+            <button wire:click="openDeactivateConfirmation" class="mm-btn-danger mt-4">Deactivate selected router</button>
         @endif
     </div>
 
@@ -177,8 +178,8 @@ new #[Layout('layouts::app')] #[Title('Manage subscription')] class extends Comp
         <div class="fixed inset-0 z-[60] flex items-end justify-center bg-slate-950/60 p-0 backdrop-blur-sm sm:items-center sm:p-6" role="dialog" aria-modal="true" aria-labelledby="deactivate-subscription-title">
             <button type="button" class="absolute inset-0 h-full w-full cursor-default" wire:click="closeDeactivateConfirmation" aria-label="Cancel deactivation"></button>
             <div class="relative z-10 w-full rounded-t-3xl bg-white p-5 shadow-2xl sm:max-w-lg sm:rounded-3xl sm:p-6">
-                <h2 id="deactivate-subscription-title" class="text-lg font-semibold text-slate-900">Deactivate all subscriptions?</h2>
-                <p class="mt-3 text-sm leading-6 text-slate-600">Every active subscription for this user will stop immediately.</p>
+                <h2 id="deactivate-subscription-title" class="text-lg font-semibold text-slate-900">Deactivate this router's subscription?</h2>
+                <p class="mt-3 text-sm leading-6 text-slate-600">Only the active subscription for the router selected below will stop. Other routers stay active.</p>
                 <div class="mt-6 flex justify-end gap-2">
                     <button type="button" wire:click="closeDeactivateConfirmation" class="mm-btn-secondary">Cancel</button>
                     <button type="button" wire:click="deactivate" wire:loading.attr="disabled" class="mm-btn-danger">Deactivate</button>

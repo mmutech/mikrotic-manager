@@ -408,9 +408,14 @@ class MobileApiTest extends TestCase
             ->assertJsonPath('data.0.price', 1500)
             ->assertJsonPath('data.1.price', 15000);
 
+        $approvalRouter = Router::factory()->create();
+
         $approveUser = User::factory()->create(['name' => 'A Requester']);
         $approveUser->assignRole('network-admin');
-        $pendingApprove = Subscription::factory()->pending()->create(['user_id' => $approveUser->id]);
+        $pendingApprove = Subscription::factory()->pending()->create([
+            'user_id' => $approveUser->id,
+            'router_id' => $approvalRouter->getKey(),
+        ]);
 
         $rejectUser = User::factory()->create(['name' => 'B Requester']);
         $rejectUser->assignRole('network-admin');
@@ -418,7 +423,10 @@ class MobileApiTest extends TestCase
 
         $salesRequester = User::factory()->create(['name' => 'D Sales Requester']);
         $salesRequester->assignRole('sales-agent');
-        $pendingSales = Subscription::factory()->pending()->yearly()->create(['user_id' => $salesRequester->id]);
+        $pendingSales = Subscription::factory()->pending()->yearly()->create([
+            'user_id' => $salesRequester->id,
+            'router_id' => $approvalRouter->getKey(),
+        ]);
 
         $approvedUser = User::factory()->create(['name' => 'C Approved']);
         $approvedUser->assignRole('network-admin');
@@ -448,15 +456,20 @@ class MobileApiTest extends TestCase
             ->assertJsonPath('data.0.email', $approvedUser->email);
 
         $this->withToken($token)
-            ->postJson("/api/v1/subscriptions/{$approveUser->id}/approve")
+            ->postJson("/api/v1/subscriptions/{$approveUser->id}/approve", [
+                'router_id' => $approvalRouter->public_id,
+            ])
             ->assertCreated()
-            ->assertJsonPath('data.subscription.status', 'active');
+            ->assertJsonPath('data.subscription.status', 'active')
+            ->assertJsonPath('data.subscription.router_id', $approvalRouter->getKey());
 
         $this->assertSame('approved', $pendingApprove->fresh()->status);
         $this->assertTrue($approveUser->fresh()->hasActiveSubscription());
 
         $this->withToken($token)
-            ->postJson("/api/v1/subscriptions/{$salesRequester->id}/approve")
+            ->postJson("/api/v1/subscriptions/{$salesRequester->id}/approve", [
+                'router_id' => $approvalRouter->public_id,
+            ])
             ->assertCreated()
             ->assertJsonPath('data.subscription.status', 'active')
             ->assertJsonPath('data.subscription.type', 'yearly')
@@ -480,10 +493,12 @@ class MobileApiTest extends TestCase
 
         $activatedUser = User::factory()->create(['name' => 'D Activated']);
         $activatedUser->assignRole('network-admin');
+        $activationRouter = Router::factory()->create();
 
         $this->withToken($token)
             ->postJson("/api/v1/subscriptions/{$activatedUser->id}/activate", [
                 'type' => 'yearly',
+                'router_id' => $activationRouter->public_id,
             ])
             ->assertCreated()
             ->assertJsonPath('data.subscription.type', 'yearly')
@@ -728,7 +743,8 @@ class MobileApiTest extends TestCase
         $this->withToken($token)
             ->getJson('/api/v1/vouchers/'.$voucher['public_id'])
             ->assertOk()
-            ->assertJsonPath('data.actions.print', true)
+            ->assertJsonPath('data.can_be_printed', false)
+            ->assertJsonPath('data.actions.print', false)
             ->assertJsonPath('data.actions.provision', true)
             ->assertJsonPath('data.actions.revoke', true);
 
@@ -899,7 +915,7 @@ class MobileApiTest extends TestCase
             ->assertJsonPath('data.revenue.voucher_count', 1);
     }
 
-    public function test_overview_revenue_sums_provisioned_voucher_plan_prices_by_visible_router(): void
+    public function test_overview_revenue_sums_active_voucher_plan_prices_by_visible_router(): void
     {
         $admin = User::factory()->create();
         $admin->assignRole('super-admin');
@@ -933,16 +949,19 @@ class MobileApiTest extends TestCase
             'router_id' => $assignedRouter->id,
             'plan_id' => $assignedPlan->id,
             'provisioning_status' => 'provisioned',
+            'lifecycle_status' => 'active',
         ]);
         Voucher::factory()->create([
             'router_id' => $otherRouter->id,
             'plan_id' => $otherPlan->id,
             'provisioning_status' => 'provisioned',
+            'lifecycle_status' => 'active',
         ]);
         Voucher::factory()->create([
             'router_id' => $assignedRouter->id,
             'plan_id' => $pendingPlan->id,
             'provisioning_status' => 'pending',
+            'lifecycle_status' => 'pending',
         ]);
 
         Transaction::factory()->create([
@@ -1004,11 +1023,13 @@ class MobileApiTest extends TestCase
             'router_id' => $assignedRouter->id,
             'plan_id' => $assignedPlan->id,
             'provisioning_status' => 'provisioned',
+            'lifecycle_status' => 'active',
         ]);
         Voucher::factory()->create([
             'router_id' => $otherRouter->id,
             'plan_id' => $otherPlan->id,
             'provisioning_status' => 'provisioned',
+            'lifecycle_status' => 'active',
         ]);
 
         Transaction::factory()->create([
@@ -1356,7 +1377,7 @@ class MobileApiTest extends TestCase
         $pending = Voucher::factory()->count(2)->create([
             'router_id' => $router->id,
             'plan_id' => $plan->id,
-            'lifecycle_status' => 'available',
+            'lifecycle_status' => 'pending',
             'provisioning_status' => 'pending',
         ]);
 
@@ -1437,6 +1458,108 @@ class MobileApiTest extends TestCase
         $this->assertTrue($admin->isSuperAdmin());
     }
 
+    public function test_voucher_connection_status_uses_live_router_session_data(): void
+    {
+        $user = User::factory()->create();
+        $user->assignRole('super-admin');
+        $router = Router::factory()->create();
+        $plan = Plan::factory()->create(['router_id' => $router->id]);
+        $voucher = Voucher::factory()->create([
+            'router_id' => $router->id,
+            'plan_id' => $plan->id,
+            'username' => 'LIVE-USER',
+            'provisioning_status' => 'provisioned',
+            'lifecycle_status' => 'active',
+        ]);
+
+        $this->mock(RouterGateway::class)
+            ->shouldReceive('activeHotspotSessions')
+            ->twice()
+            ->with(
+                \Mockery::on(fn (Router $gatewayRouter): bool => $gatewayRouter->host === $router->host
+                    && $gatewayRouter->rest_port === $router->rest_port
+                    && $gatewayRouter->api_username === $router->api_username
+                    && $gatewayRouter->api_password === $router->api_password),
+                $this->isType('string'),
+            )
+            ->andReturn([[
+                'username' => 'LIVE-USER',
+                'connected_seconds' => 120,
+                'total_bytes' => 2048,
+            ]]);
+
+        $token = $user->createToken('phpunit', ['*'])->plainTextToken;
+
+        $this->withToken($token)
+            ->getJson('/api/v1/vouchers')
+            ->assertOk()
+            ->assertJsonPath('data.0.public_id', $voucher->public_id)
+            ->assertJsonPath('data.0.connection_status', 'connected')
+            ->assertJsonPath('data.0.connection_label', 'Connected')
+            ->assertJsonPath('data.0.connected_time', '2m 0s')
+            ->assertJsonPath('data.0.consumption', '2.0 KB');
+
+        $this->withToken($token)
+            ->getJson('/api/v1/vouchers/'.$voucher->public_id)
+            ->assertOk()
+            ->assertJsonPath('data.connection_status', 'connected')
+            ->assertJsonPath('data.connection_label', 'Connected');
+    }
+
+    public function test_voucher_list_accepts_comma_separated_lifecycle_filter(): void
+    {
+        $user = User::factory()->create();
+        $user->assignRole('super-admin');
+        $router = Router::factory()->create();
+        $plan = Plan::factory()->create(['router_id' => $router->id]);
+
+        $pending = Voucher::factory()->create([
+            'router_id' => $router->id,
+            'plan_id' => $plan->id,
+            'lifecycle_status' => 'pending',
+            'provisioning_status' => 'pending',
+        ]);
+        $available = Voucher::factory()->create([
+            'router_id' => $router->id,
+            'plan_id' => $plan->id,
+            'lifecycle_status' => 'available',
+            'provisioning_status' => 'provisioned',
+        ]);
+        $active = Voucher::factory()->create([
+            'router_id' => $router->id,
+            'plan_id' => $plan->id,
+            'lifecycle_status' => 'active',
+            'provisioning_status' => 'provisioned',
+        ]);
+        $expired = Voucher::factory()->create([
+            'router_id' => $router->id,
+            'plan_id' => $plan->id,
+            'lifecycle_status' => 'expired',
+            'provisioning_status' => 'provisioned',
+        ]);
+
+        $this->mock(RouterGateway::class)
+            ->shouldReceive('activeHotspotSessions')
+            ->andReturn([]);
+
+        $token = $user->createToken('phpunit', ['*'])->plainTextToken;
+
+        $this->withToken($token)
+            ->getJson('/api/v1/vouchers?lifecycle=pending,available')
+            ->assertOk()
+            ->assertJsonCount(2, 'data')
+            ->assertJsonFragment(['public_id' => $pending->public_id])
+            ->assertJsonFragment(['public_id' => $available->public_id])
+            ->assertJsonMissing(['public_id' => $active->public_id])
+            ->assertJsonMissing(['public_id' => $expired->public_id]);
+
+        $this->withToken($token)
+            ->getJson('/api/v1/vouchers?lifecycle=active')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonFragment(['public_id' => $active->public_id]);
+    }
+
     public function test_hotspot_profile_discovery_does_not_queue_router_jobs_but_test_does(): void
     {
         Queue::fake();
@@ -1478,7 +1601,7 @@ class MobileApiTest extends TestCase
         ]);
     }
 
-    public function test_revenue_report_uses_provisioned_vouchers_not_transactions(): void
+    public function test_revenue_report_uses_active_vouchers_not_transactions_or_other_lifecycle_states(): void
     {
         $user = User::factory()->create();
         $user->assignRole('super-admin');
@@ -1495,14 +1618,22 @@ class MobileApiTest extends TestCase
             'router_id' => $router->id,
             'plan_id' => $plan->id,
             'provisioning_status' => 'provisioned',
+            'lifecycle_status' => 'active',
+        ]);
+        Voucher::factory()->create([
+            'router_id' => $router->id,
+            'plan_id' => $plan->id,
+            'provisioning_status' => 'provisioned',
+            'lifecycle_status' => 'available',
         ]);
         Voucher::factory()->create([
             'router_id' => $router->id,
             'plan_id' => $plan->id,
             'provisioning_status' => 'pending',
+            'lifecycle_status' => 'pending',
         ]);
 
-        // Paid transactions are not the revenue source for the Revenue tab.
+        // Paid transactions and non-active vouchers are not the revenue source for the Revenue tab.
         Transaction::factory()->create([
             'router_id' => $router->id,
             'status' => TransactionStatus::Paid->value,

@@ -125,7 +125,7 @@ export default function HomeScreen() {
                           voucherStats.data.revenue?.total_amount ?? 0,
                           voucherStats.data.revenue?.by_currency[0]?.currency ?? 'NGN',
                         )}
-                        caption={`${voucherStats.data.revenue?.voucher_count ?? 0} provisioned`}
+                        caption={`${voucherStats.data.revenue?.voucher_count ?? 0} active`}
                         tone="warning"
                         compact
                       />
@@ -172,7 +172,7 @@ export default function HomeScreen() {
                   data.revenue.total_amount,
                   data.revenue.by_currency[0]?.currency ?? 'NGN',
                 )}
-                caption={`${data.revenue.voucher_count} provisioned`}
+                caption={`${data.revenue.voucher_count} active`}
                 tone="warning"
                 compact
               />

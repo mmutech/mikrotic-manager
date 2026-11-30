@@ -243,7 +243,7 @@ function ReportSummary({ tab, data }: { tab: ReportTab; data: ReportData[ReportT
     return (
       <Section title="Revenue">
         <Card>
-          <InfoRow label="Provisioned revenue" value={formatMoney(report.total_amount, report.by_currency[0]?.currency ?? 'NGN')} />
+          <InfoRow label="Active voucher revenue" value={formatMoney(report.total_amount, report.by_currency[0]?.currency ?? 'NGN')} />
           <InfoRow label="Vouchers" value={String(report.voucher_count)} />
         </Card>
       </Section>

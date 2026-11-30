@@ -71,8 +71,8 @@ Native changes still require a new build: adding/removing native packages, `app.
 
 ## Voucher printing
 
-Native builds try the selected or connected Bluetooth ESC/POS printer first and fall back to sharing a PDF when no printer is available. Open **Printer settings** from the Vouchers screen, voucher detail screen, or Account screen to scan for printers and choose the paper width (default: 58mm).
+Native builds try the selected or connected Bluetooth ESC/POS printer first and fall back to sharing a PDF when no printer is available. If no printer has been selected yet, printing automatically uses the only paired printer found (or the connected one); when several are found, open **Printer settings** and choose one. Printer settings is available from the Vouchers screen, voucher detail screen, or Account screen.
 
-Bluetooth printing uses `@ricka7x/expo-thermal-printer` and requires an Android or iOS development build on a real device. Expo Go and web use PDF/browser printing. On Android, pair the printer in system Bluetooth settings before scanning. On iOS, leave the printer powered on and nearby while the app scans for BLE devices.
+Bluetooth printing uses `@ricka7x/expo-thermal-printer` and requires an Android or iOS development build on a real device. Expo Go and web use PDF/browser printing; the app now detects Expo Go and reports it instead of showing an empty printer list. On Android, paired printers load automatically when Printer settings opens; use **Open Bluetooth settings** to jump to system pairing (via `expo-intent-launcher`), allow Nearby devices/Bluetooth permission with **Open app settings**, then refresh the list if needed. Expo Go cannot open those Android settings, so the screen shows manual instructions instead. On iOS, leave the printer powered on and nearby while the app scans for BLE devices.
 
 Connected time and consumption are displayed from live RouterOS reads. The app never submits `login_address` or `connected_time_allowance`. A plan value of `0` is shown as “No maximum time limit”.

@@ -1,12 +1,11 @@
 <?php
 
-use App\Enums\VoucherLifecycleStatus;
 use App\Models\Plan;
 use App\Models\Router;
 use App\Models\Voucher;
-use App\Services\AuditLogger;
-use Illuminate\Support\Str;
+use App\Services\Vouchers\VoucherGenerationService;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -46,7 +45,7 @@ new #[Layout('layouts::app')] #[Title('Generate vouchers')] class extends Compon
         $this->resetErrorBag('plan_id');
     }
 
-    public function generate(AuditLogger $audit): void
+    public function generate(VoucherGenerationService $generation): void
     {
         $this->authorize('generate', Voucher::class);
 
@@ -60,64 +59,17 @@ new #[Layout('layouts::app')] #[Title('Generate vouchers')] class extends Compon
             'prefix' => ['nullable', 'string', 'max:10', 'alpha_num'],
         ]);
 
-        $router = Router::query()->visibleTo($user)->findOrFail($validated['router_id']);
-        $plan = Plan::where('id', $validated['plan_id'])->where('router_id', $router->id)->where('is_active', true)->firstOrFail();
-        $profileMapping = $plan->profileMappings()
-            ->where('router_id', $router->id)
-            ->first();
-
-        if ($profileMapping === null) {
-            $this->addError('plan_id', 'Map this plan to an existing RouterOS HotSpot user profile before generating vouchers.');
+        try {
+            $vouchers = $generation->generate($user, $validated, source: 'web');
+        } catch (ValidationException $exception) {
+            foreach ($exception->errors() as $field => $messages) {
+                $this->addError($field, $messages[0] ?? 'Invalid value.');
+            }
 
             return;
         }
 
-        if (! $plan->is_unlimited && ($plan->data_allowance_bytes === null || $plan->data_allowance_bytes <= 0)) {
-            $this->addError('plan_id', 'A finite plan data allowance must be greater than zero bytes.');
-
-            return;
-        }
-
-        if ($plan->time_allowance_seconds !== null && $plan->time_allowance_seconds < 0) {
-            $this->addError('plan_id', 'The plan connected-time allowance cannot be negative.');
-
-            return;
-        }
-
-        if (($plan->upload_speed_kbps === null) !== ($plan->download_speed_kbps === null)) {
-            $this->addError('plan_id', 'The plan must set both upload and download limits, or neither.');
-
-            return;
-        }
-
-        $generated = 0;
-        for ($i = 0; $i < $validated['quantity']; $i++) {
-            $username = ($validated['prefix'] ? strtoupper($validated['prefix']).'-' : '').strtoupper(Str::random(6));
-
-            $voucher = Voucher::create([
-                'router_id' => $router->id,
-                'plan_id' => $plan->id,
-                'hotspot_profile' => $profileMapping->hotspot_profile,
-                'generated_by' => auth()->id(),
-                'username' => $username,
-                'password' => $username,
-                'data_allowance_bytes' => $plan->is_unlimited ? null : $plan->data_allowance_bytes,
-                'time_allowance_seconds' => $plan->time_allowance_seconds,
-                'upload_speed_kbps' => $plan->upload_speed_kbps,
-                'download_speed_kbps' => $plan->download_speed_kbps,
-                'validity_seconds' => $plan->validity_seconds,
-                'validity_starts' => $plan->validity_starts,
-                'expiry_policy' => $plan->expiry_policy,
-                'lifecycle_status' => VoucherLifecycleStatus::Available,
-                'provisioning_status' => 'pending',
-            ]);
-
-            $generated++;
-        }
-
-        $audit->record('vouchers.generated', $router, metadata: ['count' => $generated, 'plan_id' => $plan->id], actor: auth()->user());
-
-        session()->flash('status', "Generated {$generated} voucher(s).");
+        session()->flash('status', "Generated {$vouchers->count()} voucher(s).");
         $this->redirectRoute('vouchers.index', navigate: true);
     }
 
@@ -150,7 +102,7 @@ new #[Layout('layouts::app')] #[Title('Generate vouchers')] class extends Compon
     <div>
         <a href="{{ route('vouchers.index') }}" class="text-sm font-semibold text-slate-500 hover:text-slate-700">← Back to vouchers</a>
         <h1 class="mt-3 text-2xl font-bold tracking-tight text-slate-900">Generate Vouchers</h1>
-        <p class="mt-1 text-sm text-slate-500">Vouchers are created with separate lifecycle and provisioning status.</p>
+        <p class="mt-1 text-sm text-slate-500">Vouchers are created as Pending and become Available after provisioning succeeds.</p>
     </div>
 
     <form wire:submit="generate" class="mm-card space-y-5 p-6">

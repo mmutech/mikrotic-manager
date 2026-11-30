@@ -131,6 +131,47 @@ class VoucherProvisioningTest extends TestCase
             ->assertHasErrors('selectedVouchers');
     }
 
+    public function test_voucher_index_defaults_to_pending_and_available_statuses(): void
+    {
+        $user = User::factory()->create();
+        $user->assignRole('super-admin');
+        $user->givePermissionTo(Permissions::VOUCHERS_VIEW);
+        $router = Router::factory()->create();
+        $plan = Plan::factory()->create(['router_id' => $router->getKey()]);
+        $pending = Voucher::factory()->create([
+            'router_id' => $router->getKey(),
+            'plan_id' => $plan->getKey(),
+            'lifecycle_status' => VoucherLifecycleStatus::Pending,
+            'provisioning_status' => ProvisioningStatus::Pending,
+        ]);
+        $available = Voucher::factory()->create([
+            'router_id' => $router->getKey(),
+            'plan_id' => $plan->getKey(),
+            'lifecycle_status' => VoucherLifecycleStatus::Available,
+            'provisioning_status' => ProvisioningStatus::Provisioned,
+        ]);
+        $active = Voucher::factory()->create([
+            'router_id' => $router->getKey(),
+            'plan_id' => $plan->getKey(),
+            'lifecycle_status' => VoucherLifecycleStatus::Active,
+            'provisioning_status' => ProvisioningStatus::Provisioned,
+        ]);
+
+        $this->mock(RouterGateway::class)
+            ->shouldReceive('activeHotspotSessions')
+            ->andReturn([]);
+
+        $this->actingAs($user);
+
+        Livewire::test('pages::vouchers.index')
+            ->assertSet('lifecycle', 'pending,available')
+            ->assertSee($pending->username)
+            ->assertSee($available->username)
+            ->assertDontSee($active->username)
+            ->set('lifecycle', '')
+            ->assertSee($active->username);
+    }
+
     public function test_it_queues_multiple_pending_and_failed_vouchers_for_provisioning(): void
     {
         $user = User::factory()->create();
@@ -321,10 +362,13 @@ class VoucherProvisioningTest extends TestCase
             'download_speed_kbps' => 2000,
         ]);
         $client = $this->createMock(Client::class);
-        $client->expects($this->once())
+        $client->expects($this->exactly(2))
             ->method('get')
             ->with('/rest/ip/hotspot/user', ['name' => $voucher->username])
-            ->willReturn([]);
+            ->willReturnOnConsecutiveCalls(
+                [],
+                [['.id' => '*9', 'name' => $voucher->username, 'disabled' => 'false']],
+            );
         $client->expects($this->once())
             ->method('put')
             ->with('/rest/ip/hotspot/user', [
@@ -352,7 +396,7 @@ class VoucherProvisioningTest extends TestCase
                 ['name' => 'daily-access', 'rate_limit' => '512k/2M', 'shared_users' => '1'],
             ]);
         $recorded = [];
-        $recorder->expects($this->exactly(2))
+        $recorder->expects($this->exactly(3))
             ->method('success')
             ->willReturnCallback(function (
                 Router $recordedRouter,
@@ -378,6 +422,7 @@ class VoucherProvisioningTest extends TestCase
         $this->assertSame([
             ['GET', '/rest/ip/hotspot/user'],
             ['PUT', '/rest/ip/hotspot/user'],
+            ['GET', '/rest/ip/hotspot/user'],
         ], $recorded);
         $this->assertSame(ProvisioningStatus::Provisioned, $voucher->fresh()->provisioning_status);
         $this->assertSame($voucher->username, $voucher->fresh()->plainPassword());
@@ -418,10 +463,13 @@ class VoucherProvisioningTest extends TestCase
             'download_speed_kbps' => 2000,
         ]);
         $client = $this->createMock(Client::class);
-        $client->expects($this->once())
+        $client->expects($this->exactly(2))
             ->method('get')
             ->with('/rest/ip/hotspot/user', ['name' => $voucher->username])
-            ->willReturn([]);
+            ->willReturnOnConsecutiveCalls(
+                [],
+                [['.id' => '*9', 'name' => $voucher->username, 'disabled' => 'false']],
+            );
         $client->expects($this->once())
             ->method('put')
             ->with('/rest/ip/hotspot/user', [
@@ -471,10 +519,13 @@ class VoucherProvisioningTest extends TestCase
             'time_allowance_seconds' => null,
         ]);
         $client = $this->createMock(Client::class);
-        $client->expects($this->once())
+        $client->expects($this->exactly(2))
             ->method('get')
             ->with('/rest/ip/hotspot/user', ['name' => $voucher->username])
-            ->willReturn([]);
+            ->willReturnOnConsecutiveCalls(
+                [],
+                [['.id' => '*9', 'name' => $voucher->username, 'disabled' => 'false']],
+            );
         $client->expects($this->once())
             ->method('put')
             ->with('/rest/ip/hotspot/user', [
@@ -542,6 +593,22 @@ class VoucherProvisioningTest extends TestCase
         }
 
         $this->assertSame(ProvisioningStatus::Failed, $voucher->fresh()->provisioning_status);
+        $this->assertSame(VoucherLifecycleStatus::Pending, $voucher->fresh()->lifecycle_status);
+    }
+
+    public function test_failed_provisioning_job_returns_a_voucher_to_pending_lifecycle(): void
+    {
+        Bus::fake();
+
+        $voucher = Voucher::factory()->create([
+            'lifecycle_status' => VoucherLifecycleStatus::Available,
+            'provisioning_status' => ProvisioningStatus::Queued,
+        ]);
+
+        (new ProvisionVoucherJob($voucher->getKey()))->failed(new RuntimeException('Worker crashed.'));
+
+        $this->assertSame(ProvisioningStatus::Failed, $voucher->fresh()->provisioning_status);
+        $this->assertSame(VoucherLifecycleStatus::Pending, $voucher->fresh()->lifecycle_status);
     }
 
     public function test_it_rejects_a_mapped_profile_with_different_rate_limits(): void
@@ -936,7 +1003,7 @@ class VoucherProvisioningTest extends TestCase
             'router_id' => $router->getKey(),
             'plan_id' => $plan->getKey(),
             'hotspot_profile' => 'default',
-            'lifecycle_status' => VoucherLifecycleStatus::Available->value,
+            'lifecycle_status' => VoucherLifecycleStatus::Pending->value,
             'time_allowance_seconds' => 1800,
             'upload_speed_kbps' => 512,
             'download_speed_kbps' => 2048,
@@ -1260,14 +1327,21 @@ class VoucherProvisioningTest extends TestCase
             'download_speed_kbps' => 2000,
         ]);
         $client = $this->createMock(Client::class);
-        $client->expects($this->once())
+        $client->expects($this->exactly(2))
             ->method('get')
             ->with('/rest/ip/hotspot/user', ['name' => $voucher->username])
-            ->willReturn([[
-                '.id' => '*5',
-                'name' => $voucher->username,
-                'disabled' => 'true',
-            ]]);
+            ->willReturnOnConsecutiveCalls(
+                [[
+                    '.id' => '*5',
+                    'name' => $voucher->username,
+                    'disabled' => 'true',
+                ]],
+                [[
+                    '.id' => '*5',
+                    'name' => $voucher->username,
+                    'disabled' => 'false',
+                ]],
+            );
         $client->expects($this->never())->method('put');
         $client->expects($this->once())
             ->method('patch')
@@ -1345,6 +1419,75 @@ class VoucherProvisioningTest extends TestCase
             ->assertSet('printingVoucherIds', [$voucher->getKey()])
             ->call('clearPrintingVoucherIds')
             ->assertSet('printingVoucherIds', []);
+    }
+
+    public function test_provisioning_fails_when_read_back_shows_a_disabled_user(): void
+    {
+        $router = Router::factory()->create();
+        $plan = Plan::factory()->create([
+            'router_id' => $router->getKey(),
+            'upload_speed_kbps' => null,
+            'download_speed_kbps' => null,
+        ]);
+        RouterPlanProfile::query()->create([
+            'router_id' => $router->getKey(),
+            'plan_id' => $plan->getKey(),
+            'hotspot_profile' => 'default',
+        ]);
+        $voucher = Voucher::factory()->create([
+            'router_id' => $router->getKey(),
+            'plan_id' => $plan->getKey(),
+            'hotspot_profile' => 'default',
+            'provisioning_status' => ProvisioningStatus::Queued,
+            'upload_speed_kbps' => null,
+            'download_speed_kbps' => null,
+            'data_allowance_bytes' => null,
+            'time_allowance_seconds' => null,
+        ]);
+        $client = $this->createMock(Client::class);
+        $client->expects($this->exactly(2))
+            ->method('get')
+            ->with('/rest/ip/hotspot/user', ['name' => $voucher->username])
+            ->willReturnOnConsecutiveCalls(
+                [],
+                [['.id' => '*9', 'name' => $voucher->username, 'disabled' => 'true']],
+            );
+        $client->expects($this->once())->method('put')->willReturn([]);
+        $recorder = $this->createMock(RouterApiRecorder::class);
+        $recorder->expects($this->once())
+            ->method('failure')
+            ->with(
+                $this->callback(fn (Router $recordedRouter): bool => $recordedRouter->is($router)),
+                'GET',
+                '/rest/ip/hotspot/user',
+                $this->isType('int'),
+                RouterErrorCategory::Configuration,
+                $this->isType('string'),
+                null,
+                ['name' => $voucher->username],
+                [],
+                'verification-failed',
+            );
+        $gateway = $this->createMock(RouterGateway::class);
+        $gateway->method('hotspotUserProfiles')->willReturn([
+            ['name' => 'default', 'rate_limit' => null, 'shared_users' => '1'],
+        ]);
+        $connections = $this->createMock(RouterConnectionFactory::class);
+        $connections->method('make')->willReturn($client);
+
+        try {
+            (new VoucherProvisioningService(
+                $connections,
+                $recorder,
+                app(AuditLogger::class),
+                $gateway,
+            ))->provision($voucher, 'verification-failed');
+            $this->fail('Provisioning should fail verification while the router user is disabled.');
+        } catch (RouterProbeException $exception) {
+            $this->assertStringContainsString('still disabled', $exception->getMessage());
+        }
+
+        $this->assertSame(ProvisioningStatus::Failed, $voucher->fresh()->provisioning_status);
     }
 
     /**

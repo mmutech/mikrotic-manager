@@ -6,6 +6,7 @@ import type { Voucher } from '@/src/types';
 
 import {
   connectPrinter,
+  findAvailablePrinters,
   isBluetoothPrintingSupported,
   printerErrorText,
   printEscPosBytes,
@@ -198,6 +199,15 @@ export async function printVouchers(vouchers: Voucher[]): Promise<PrintResult> {
       return await shareVoucherPdf(vouchers);
     }
 
+    if (!status.supported) {
+      const result = await shareVoucherPdf(vouchers);
+
+      return {
+        ...result,
+        note: `${status.message ?? 'Bluetooth printing is unavailable.'} Shared the voucher PDF instead.`,
+      };
+    }
+
     let address = settings.address;
 
     if (status.connected && status.address) {
@@ -207,6 +217,26 @@ export async function printVouchers(vouchers: Voucher[]): Promise<PrintResult> {
 
       if (!settings.address) {
         await savePrinterSelection(status.address, null).catch(() => {});
+      }
+    }
+
+    // A paired or connected printer may not have been selected in Printer
+    // settings yet. Discover it here so printing works without a manual setup
+    // step, but never guess when more than one printer is available.
+    if (!address) {
+      try {
+        const found = await findAvailablePrinters();
+        const connected = status.address
+          ? found.find((device) => device.address === status.address)
+          : undefined;
+        const candidate = connected ?? (found.length === 1 ? found[0] : undefined);
+
+        if (candidate) {
+          address = candidate.address;
+          await savePrinterSelection(candidate.address, candidate.name).catch(() => {});
+        }
+      } catch {
+        // Discovery is best-effort; the PDF fallback below still completes the print.
       }
     }
 

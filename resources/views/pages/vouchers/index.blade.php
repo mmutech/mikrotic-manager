@@ -19,11 +19,13 @@ new #[Layout('layouts::app')] #[Title('Vouchers')] class extends Component
 
     private const MAX_BULK_VOUCHERS = 100;
 
+    private const DEFAULT_LIFECYCLE = 'pending,available';
+
     public string $search = '';
 
     public string $router = '';
 
-    public string $lifecycle = '';
+    public string $lifecycle = self::DEFAULT_LIFECYCLE;
 
     /** @var array<int, int|string> */
     public array $selectedVouchers = [];
@@ -126,7 +128,7 @@ new #[Layout('layouts::app')] #[Title('Vouchers')] class extends Component
         $query = Voucher::query()->whereKey($selectedIds);
 
         if (! $user->isSuperAdmin()) {
-            $query->whereIn('router_id', $user->routers()->pluck('routers.id'));
+            $query->whereIn('router_id', $user->accessibleRouterIds());
         }
 
         $vouchers = $query->get();
@@ -213,7 +215,7 @@ new #[Layout('layouts::app')] #[Title('Vouchers')] class extends Component
         $query = Voucher::query()->whereKey($selectedIds);
 
         if (! $user->isSuperAdmin()) {
-            $query->whereIn('router_id', $user->routers()->pluck('routers.id'));
+            $query->whereIn('router_id', $user->accessibleRouterIds());
         }
 
         $vouchers = $query->get();
@@ -305,7 +307,7 @@ new #[Layout('layouts::app')] #[Title('Vouchers')] class extends Component
             ->whereKey($selectedIds);
 
         if (! $user->isSuperAdmin()) {
-            $query->whereIn('router_id', $user->routers()->pluck('routers.id'));
+            $query->whereIn('router_id', $user->accessibleRouterIds());
         }
 
         $vouchers = $query->get();
@@ -342,7 +344,7 @@ new #[Layout('layouts::app')] #[Title('Vouchers')] class extends Component
 
         $user = auth()->user();
         if (! $user->isSuperAdmin()) {
-            $query->whereIn('router_id', $user->routers()->pluck('routers.id'));
+            $query->whereIn('router_id', $user->accessibleRouterIds());
         }
 
         if ($this->search !== '') {
@@ -353,7 +355,14 @@ new #[Layout('layouts::app')] #[Title('Vouchers')] class extends Component
             $query->where('router_id', $this->router);
         }
         if ($this->lifecycle !== '') {
-            $query->where('lifecycle_status', $this->lifecycle);
+            $statuses = array_values(array_filter(
+                array_map('trim', explode(',', $this->lifecycle)),
+                fn (string $status): bool => VoucherLifecycleStatus::tryFrom($status) !== null,
+            ));
+
+            if ($statuses !== []) {
+                $query->whereIn('lifecycle_status', $statuses);
+            }
         }
 
         $canPrint = $user->can('vouchers.print');
@@ -362,7 +371,7 @@ new #[Layout('layouts::app')] #[Title('Vouchers')] class extends Component
         $selectedQuery = Voucher::query()->whereKey($selectedIds);
 
         if (! $user->isSuperAdmin()) {
-            $selectedQuery->whereIn('router_id', $user->routers()->pluck('routers.id'));
+            $selectedQuery->whereIn('router_id', $user->accessibleRouterIds());
         }
 
         $selectedVoucherRecords = $selectedIds === [] ? collect() : $selectedQuery->get();
@@ -400,7 +409,7 @@ new #[Layout('layouts::app')] #[Title('Vouchers')] class extends Component
                 ->whereKey($this->printingVoucherIds);
 
             if (! $user->isSuperAdmin()) {
-                $printQuery->whereIn('router_id', $user->routers()->pluck('routers.id'));
+                $printQuery->whereIn('router_id', $user->accessibleRouterIds());
             }
 
             $printingVouchers = $printQuery->get();
@@ -453,6 +462,7 @@ new #[Layout('layouts::app')] #[Title('Vouchers')] class extends Component
             </select>
             <select wire:model.live="lifecycle" class="mm-input">
                 <option value="">All statuses</option>
+                <option value="pending,available" @selected($lifecycle === 'pending,available')>Pending &amp; Available</option>
                 @foreach (VoucherLifecycleStatus::cases() as $status)
                     <option value="{{ $status->value }}" @selected($lifecycle === $status->value)>{{ $status->label() }}</option>
                 @endforeach

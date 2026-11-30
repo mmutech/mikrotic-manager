@@ -6,20 +6,20 @@ use App\Enums\ProvisioningStatus;
 use App\Enums\VoucherLifecycleStatus;
 use App\Jobs\ProvisionVoucherJob;
 use App\Jobs\RevokeVoucherJob;
-use App\Models\Plan;
 use App\Models\Router;
 use App\Models\User;
 use App\Models\Voucher;
 use App\Services\AuditLogger;
-use Illuminate\Database\Eloquent\Builder;
+use App\Services\Vouchers\VoucherGenerationService;
 use Illuminate\Database\Eloquent\Collection;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 final class VoucherService
 {
-    public function __construct(private readonly AuditLogger $audit) {}
+    public function __construct(
+        private readonly AuditLogger $audit,
+        private readonly VoucherGenerationService $generation,
+    ) {}
 
     /**
      * @param  array{router_id: int|string, plan_id: int|string, quantity: int|string, prefix?: string|null}  $data
@@ -27,68 +27,7 @@ final class VoucherService
      */
     public function generate(User $actor, array $data): Collection
     {
-        $router = $this->resolveRouter($actor, $data['router_id']);
-
-        $plan = Plan::query()
-            ->where('router_id', $router->getKey())
-            ->where('is_active', true)
-            ->tap(fn ($query) => $this->resolveIdentifier($query, $data['plan_id']))
-            ->firstOrFail();
-
-        $mapping = $plan->profileMappings()
-            ->where('router_id', $router->getKey())
-            ->first();
-
-        if ($mapping === null || blank($mapping->hotspot_profile)) {
-            throw ValidationException::withMessages([
-                'plan_id' => 'Map this plan to an existing RouterOS HotSpot user profile before generating vouchers.',
-            ]);
-        }
-
-        $this->assertPlanIsUsable($plan);
-
-        $quantity = (int) $data['quantity'];
-        $prefix = filled($data['prefix'] ?? null)
-            ? strtoupper((string) $data['prefix']).'-'
-            : '';
-
-        $vouchers = DB::transaction(function () use ($actor, $mapping, $plan, $prefix, $quantity, $router): Collection {
-            $created = new Collection;
-
-            for ($index = 0; $index < $quantity; $index++) {
-                do {
-                    $username = $prefix.strtoupper(Str::random(6));
-                } while (Voucher::query()->where('username', $username)->exists());
-
-                $created->push(Voucher::create([
-                    'router_id' => $router->getKey(),
-                    'plan_id' => $plan->getKey(),
-                    'hotspot_profile' => $mapping->hotspot_profile,
-                    'generated_by' => $actor->getKey(),
-                    'username' => $username,
-                    'password' => $username,
-                    'data_allowance_bytes' => $plan->is_unlimited ? null : $plan->data_allowance_bytes,
-                    'time_allowance_seconds' => $plan->time_allowance_seconds,
-                    'upload_speed_kbps' => $plan->upload_speed_kbps,
-                    'download_speed_kbps' => $plan->download_speed_kbps,
-                    'validity_seconds' => $plan->validity_seconds,
-                    'validity_starts' => $plan->validity_starts,
-                    'expiry_policy' => $plan->expiry_policy,
-                    'lifecycle_status' => VoucherLifecycleStatus::Available,
-                    'provisioning_status' => ProvisioningStatus::Pending,
-                ]));
-            }
-
-            return $created;
-        });
-
-        $this->audit->record('vouchers.generated', $router, metadata: [
-            'count' => $vouchers->count(),
-            'plan_id' => $plan->getKey(),
-            'source' => 'mobile-api',
-        ], actor: $actor);
-
-        return $vouchers;
+        return $this->generation->generate($actor, $data, source: 'mobile-api');
     }
 
     public function provision(User $actor, Voucher $voucher): Voucher
@@ -269,51 +208,6 @@ final class VoucherService
         $this->audit->record('voucher.updated', $voucher, before: $before, after: $voucher->auditSnapshot(), actor: $actor);
 
         return $voucher;
-    }
-
-    private function resolveRouter(User $actor, int|string $identifier): Router
-    {
-        return Router::query()
-            ->visibleTo($actor)
-            ->tap(fn ($query) => $this->resolveIdentifier($query, $identifier))
-            ->firstOrFail();
-    }
-
-    /**
-     * Accept either a numeric database id or a public ULID from mobile clients.
-     *
-     * @param  Builder<Router|Plan>  $query
-     */
-    private function resolveIdentifier($query, int|string $identifier): void
-    {
-        if (is_numeric($identifier)) {
-            $query->whereKey((int) $identifier);
-
-            return;
-        }
-
-        $query->where('public_id', (string) $identifier);
-    }
-
-    private function assertPlanIsUsable(Plan $plan): void
-    {
-        $messages = [];
-
-        if (! $plan->is_unlimited && ($plan->data_allowance_bytes === null || $plan->data_allowance_bytes <= 0)) {
-            $messages['plan_id'] = 'A finite plan data allowance must be greater than zero bytes.';
-        }
-
-        if ($plan->time_allowance_seconds !== null && $plan->time_allowance_seconds < 0) {
-            $messages['plan_id'] = 'The plan connected-time allowance cannot be negative.';
-        }
-
-        if (($plan->upload_speed_kbps === null) !== ($plan->download_speed_kbps === null)) {
-            $messages['plan_id'] = 'The plan must set both upload and download limits, or neither.';
-        }
-
-        if ($messages !== []) {
-            throw ValidationException::withMessages($messages);
-        }
     }
 
     private function assertProvisionable(Voucher $voucher): void

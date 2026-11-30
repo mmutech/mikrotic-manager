@@ -70,6 +70,11 @@ export interface SubscriptionOverview {
   pending: boolean;
   pending_count?: number;
   needs_renewal?: boolean;
+  router_id?: Identifier | null;
+  router_name?: string | null;
+  router_has_active_subscription?: boolean | null;
+  router_active?: Subscription | null;
+  router_pending?: boolean | null;
   routers: SubscriptionRouterState[];
   history: Subscription[];
 }
@@ -211,6 +216,7 @@ export interface Voucher {
   notes?: string | null;
   is_usable: boolean;
   can_be_provisioned: boolean;
+  can_be_printed?: boolean;
   actions?: {
     provision?: boolean;
     revoke?: boolean;

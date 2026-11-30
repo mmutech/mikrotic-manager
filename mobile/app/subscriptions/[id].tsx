@@ -33,9 +33,12 @@ export default function SubscriptionDetailScreen() {
   const plans = useResource(() => api.subscription.plans(), []);
 
   const [type, setType] = useState('monthly');
+  const [routerId, setRouterId] = useState('');
   const [monthlyPrice, setMonthlyPrice] = useState('0');
   const [yearlyPrice, setYearlyPrice] = useState('0');
   const [priceNotice, setPriceNotice] = useState<string | null>(null);
+
+  const admin = resource.data;
 
   useEffect(() => {
     if (! plans.data) {
@@ -46,14 +49,39 @@ export default function SubscriptionDetailScreen() {
     setYearlyPrice(String(plans.data.find((option) => option.value === 'yearly')?.price ?? 0));
   }, [plans.data]);
 
+  useEffect(() => {
+    const routers = admin?.meta?.routers ?? [];
+    const preferred = admin?.active_subscription?.router?.public_id
+      ?? admin?.active_subscription?.router?.id
+      ?? routers[0]?.public_id
+      ?? routers[0]?.id;
+
+    if (!routerId && preferred !== undefined && preferred !== null && String(preferred) !== '') {
+      setRouterId(String(preferred));
+    }
+  }, [admin, routerId]);
+
   const planOptions = (plans.data ?? []).map((option) => ({
     label: `${option.label} · ${formatMoney(option.price, option.currency)} / ${option.days} days`,
     value: option.value,
   }));
   const selectedPlan = plans.data?.find((option) => option.value === type);
+  const routerOptions = (admin?.meta?.routers ?? []).map((router) => ({
+    label: router.name,
+    value: String(router.public_id ?? router.id),
+  }));
+  const selectedRouter = (admin?.meta?.routers ?? []).find(
+    (router) => String(router.public_id ?? router.id) === routerId,
+  );
 
   const activate = useAction(async () => {
-    const result = await api.subscription.activate(id, { type });
+    if (!routerId) {
+      Alert.alert('Choose a router', 'Select the router this subscription should cover.');
+
+      return null;
+    }
+
+    const result = await api.subscription.activate(id, { type, router_id: routerId });
     await resource.reload();
     return result;
   });
@@ -70,12 +98,17 @@ export default function SubscriptionDetailScreen() {
   });
 
   const deactivate = useAction(async () => {
-    const result = await api.subscription.deactivate(id);
+    if (!routerId) {
+      Alert.alert('Choose a router', 'Select the router whose subscription should end.');
+
+      return null;
+    }
+
+    const result = await api.subscription.deactivate(id, { router_id: routerId });
     await resource.reload();
     return result;
   });
 
-  const admin = resource.data;
   const historyRows = (admin?.meta?.history ?? []).map((item) => ({
     key: String(item.id),
     item,
@@ -83,17 +116,21 @@ export default function SubscriptionDetailScreen() {
   const historyPage = useLocalPagination(historyRows, 10);
 
   function confirmDeactivate(): void {
-    Alert.alert('Deactivate subscription?', 'This immediately ends active subscriptions for this administrator.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Deactivate',
-        style: 'destructive',
-        onPress: async () => {
-          const result = await deactivate.run();
-          Alert.alert(result ? 'Deactivated' : 'Unable to deactivate', result ? `${result.deactivated} subscription(s) ended.` : deactivate.error?.message);
+    Alert.alert(
+      'Deactivate subscription?',
+      `This immediately ends the subscription for ${selectedRouter?.name ?? 'the selected router'}. Other routers stay active.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Deactivate',
+          style: 'destructive',
+          onPress: async () => {
+            const result = await deactivate.run();
+            Alert.alert(result ? 'Deactivated' : 'Unable to deactivate', result ? `${result.deactivated} subscription(s) ended.` : deactivate.error?.message);
+          },
         },
-      },
-    ]);
+      ],
+    );
   }
 
   return (
@@ -134,6 +171,14 @@ export default function SubscriptionDetailScreen() {
           <Section title="Activate">
             <Card>
               <SelectChips
+                options={routerOptions}
+                value={routerId}
+                onChange={(value) => setRouterId(value ?? '')}
+              />
+              <View style={{ height: 8 }} />
+              <InfoRow label="Router" value={selectedRouter?.name ?? '—'} />
+              <View style={{ height: 10 }} />
+              <SelectChips
                 options={planOptions}
                 value={type}
                 onChange={(value) => setType(value ?? 'monthly')}
@@ -150,7 +195,7 @@ export default function SubscriptionDetailScreen() {
               <Button
                 label="Activate subscription"
                 loading={activate.pending}
-                disabled={planOptions.length === 0}
+                disabled={planOptions.length === 0 || !routerId}
                 onPress={async () => {
                   const result = await activate.run();
                   Alert.alert(result ? 'Activated' : 'Unable to activate', result ? 'Subscription activated.' : activate.error?.message);
@@ -219,7 +264,13 @@ export default function SubscriptionDetailScreen() {
 
           <Section title="Danger zone">
             <Card>
-              <Button label="Deactivate" variant="danger" loading={deactivate.pending} onPress={confirmDeactivate} />
+              <Button
+                label="Deactivate"
+                variant="danger"
+                loading={deactivate.pending}
+                disabled={!routerId}
+                onPress={confirmDeactivate}
+              />
             </Card>
           </Section>
         </>

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\VoucherLifecycleStatus;
 use App\Http\Resources\VoucherResource;
 use App\Models\Router;
 use App\Models\Voucher;
@@ -24,12 +25,12 @@ class VoucherController extends Controller
         $filters = $request->validate([
             'search' => ['nullable', 'string', 'max:120'],
             'router' => ['nullable', 'string', 'max:64'],
-            'lifecycle' => ['nullable', 'string', 'max:40'],
+            'lifecycle' => ['nullable', 'string', 'max:80'],
             'provisioning' => ['nullable', 'string', 'max:40'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
 
-        $query = Voucher::query()->with(['router:id,name', 'plan:id,name', 'customer:id,name']);
+        $query = Voucher::query()->with(['router', 'plan:id,name', 'customer:id,name']);
 
         if (! $user->isSuperAdmin()) {
             $query->whereIn('router_id', Router::query()->visibleTo($user)->select('routers.id'));
@@ -44,7 +45,14 @@ class VoucherController extends Controller
         }
 
         if (filled($filters['lifecycle'] ?? null)) {
-            $query->where('lifecycle_status', $filters['lifecycle']);
+            $statuses = array_values(array_filter(
+                array_map('trim', explode(',', (string) $filters['lifecycle'])),
+                fn (string $status): bool => VoucherLifecycleStatus::tryFrom($status) !== null,
+            ));
+
+            if ($statuses !== []) {
+                $query->whereIn('lifecycle_status', $statuses);
+            }
         }
 
         if (filled($filters['provisioning'] ?? null)) {
@@ -98,7 +106,7 @@ class VoucherController extends Controller
             'prefix' => ['nullable', 'string', 'max:10', 'alpha_num'],
         ]);
 
-        $vouchers = $service->generate($user, $validated)->load(['router:id,name', 'plan:id,name']);
+        $vouchers = $service->generate($user, $validated)->load(['router', 'plan:id,name']);
 
         foreach ($vouchers as $voucher) {
             $voucher->setAttribute('show_credentials', true);
@@ -114,7 +122,7 @@ class VoucherController extends Controller
         $user = $request->user();
         Gate::forUser($user)->authorize('view', $voucher);
 
-        $voucher->load(['router:id,name', 'plan:id,name', 'customer:id,name']);
+        $voucher->load(['router', 'plan:id,name', 'customer:id,name']);
         $voucher->setAttribute('live_usage', app(LiveVoucherUsageService::class)->forVoucher($voucher));
 
         return new VoucherResource($voucher);
@@ -130,7 +138,7 @@ class VoucherController extends Controller
             'notes' => ['nullable', 'string', 'max:1000'],
         ]);
 
-        $voucher = $service->update($user, $voucher, $validated)->load(['router:id,name', 'plan:id,name']);
+        $voucher = $service->update($user, $voucher, $validated)->load(['router', 'plan:id,name']);
 
         return new VoucherResource($voucher);
     }
@@ -140,7 +148,7 @@ class VoucherController extends Controller
         $user = $request->user();
         Gate::forUser($user)->authorize('provision', $voucher);
 
-        $voucher = $service->provision($user, $voucher)->load(['router:id,name', 'plan:id,name']);
+        $voucher = $service->provision($user, $voucher)->load(['router', 'plan:id,name']);
         $voucher->setAttribute('live_usage', app(LiveVoucherUsageService::class)->forVoucher($voucher));
 
         return (new VoucherResource($voucher))->additional([
@@ -153,7 +161,7 @@ class VoucherController extends Controller
         $user = $request->user();
         Gate::forUser($user)->authorize('revoke', $voucher);
 
-        $voucher = $service->revoke($user, $voucher)->load(['router:id,name', 'plan:id,name']);
+        $voucher = $service->revoke($user, $voucher)->load(['router', 'plan:id,name']);
         $voucher->setAttribute('live_usage', app(LiveVoucherUsageService::class)->forVoucher($voucher));
 
         return (new VoucherResource($voucher))->additional([

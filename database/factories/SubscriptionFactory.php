@@ -29,7 +29,9 @@ class SubscriptionFactory extends Factory
             'expires_at' => now()->addDays(30),
             'amount' => 0,
             'currency' => 'NGN',
-            'metadata' => null,
+            // Factory rows represent pre-router subscriptions so existing tests
+            // and seeders keep the grandfathered global coverage.
+            'metadata' => ['legacy_global' => true],
         ];
     }
 

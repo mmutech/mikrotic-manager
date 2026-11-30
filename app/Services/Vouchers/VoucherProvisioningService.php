@@ -219,6 +219,26 @@ class VoucherProvisioningService
                 );
             }
 
+            $verifiedUser = $this->findHotspotUser(
+                $client,
+                $router,
+                $voucher->username,
+                $correlationId,
+                $operation,
+            );
+
+            if ($verifiedUser === null) {
+                throw RouterProbeException::configuration(
+                    'Provisioning verification failed: the HotSpot user was not found on the router after writing it.'
+                );
+            }
+
+            if ($this->routerOsBoolean($verifiedUser['disabled'] ?? false)) {
+                throw RouterProbeException::configuration(
+                    'Provisioning verification failed: the HotSpot user is still disabled on the router.'
+                );
+            }
+
             $voucher->update([
                 'provisioning_status' => ProvisioningStatus::Provisioned,
                 'provisioned_at' => Carbon::now(),
@@ -249,7 +269,15 @@ class VoucherProvisioningService
                 );
             }
 
+            $lifecycleStatus = in_array($voucher->lifecycle_status, [
+                VoucherLifecycleStatus::Available,
+                VoucherLifecycleStatus::Pending,
+            ], true)
+                ? VoucherLifecycleStatus::Pending
+                : $voucher->lifecycle_status;
+
             $voucher->update([
+                'lifecycle_status' => $lifecycleStatus,
                 'provisioning_status' => ProvisioningStatus::Failed,
                 'provisioning_error' => $e->getMessage(),
             ]);

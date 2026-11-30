@@ -16,7 +16,7 @@ enum VoucherLifecycleStatus: string
     {
         return match ($this) {
             self::Available => 'Available',
-            self::Pending => 'Pending activation',
+            self::Pending => 'Pending provisioning',
             self::Active => 'Active',
             self::Suspended => 'Suspended',
             self::Expired => 'Expired',

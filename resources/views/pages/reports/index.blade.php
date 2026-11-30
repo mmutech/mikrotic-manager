@@ -1,6 +1,5 @@
 <?php
 
-use App\Enums\TransactionStatus;
 use App\Models\Customer;
 use App\Models\Plan;
 use App\Models\Purchase;
@@ -20,25 +19,30 @@ new #[Layout('layouts::app')] #[Title('Reports')] class extends Component
     public function render()
     {
         $user = auth()->user();
-        $routerIds = $user->isSuperAdmin() ? null : $user->routers()->pluck('routers.id');
+        $routerIds = $user->isSuperAdmin() ? null : $user->accessibleRouterIds();
 
         $plansQuery = Plan::query();
         $vouchersQuery = Voucher::query();
         $customersQuery = Customer::query();
         $purchasesQuery = Purchase::query();
         $transactionsQuery = Transaction::query();
+        $revenueQuery = Voucher::query()
+            ->join('plans', 'plans.id', '=', 'vouchers.plan_id')
+            ->where('vouchers.lifecycle_status', 'active');
 
         if ($routerIds !== null) {
-            if ($routerIds->isEmpty()) {
+            if ($routerIds === []) {
                 $plansQuery->whereRaw('1=0');
                 $vouchersQuery->whereRaw('1=0');
                 $customersQuery->whereRaw('1=0');
                 $purchasesQuery->whereRaw('1=0');
                 $transactionsQuery->whereRaw('1=0');
+                $revenueQuery->whereRaw('1=0');
             } else {
                 $vouchersQuery->whereIn('router_id', $routerIds);
                 $purchasesQuery->whereIn('router_id', $routerIds);
                 $transactionsQuery->whereIn('router_id', $routerIds);
+                $revenueQuery->whereIn('vouchers.router_id', $routerIds);
                 $customersQuery->where(function ($q) use ($routerIds) {
                     $q->whereHas('purchases', fn ($pq) => $pq->whereIn('router_id', $routerIds))
                         ->orWhereHas('transactions', fn ($tq) => $tq->whereIn('router_id', $routerIds))
@@ -55,7 +59,7 @@ new #[Layout('layouts::app')] #[Title('Reports')] class extends Component
             'customersCount' => $customersQuery->count(),
             'purchasesCount' => $purchasesQuery->count(),
             'transactionsCount' => $transactionsQuery->count(),
-            'revenue' => (clone $transactionsQuery)->where('status', TransactionStatus::Paid->value)->sum('amount'),
+            'revenue' => (float) (clone $revenueQuery)->sum('plans.price'),
         ])->title('Reports');
     }
 };
@@ -82,7 +86,7 @@ new #[Layout('layouts::app')] #[Title('Reports')] class extends Component
             <p class="mt-2 text-2xl font-bold text-slate-900">{{ $customersCount }}</p>
         </div>
         <div class="mm-card p-5">
-            <p class="text-sm text-slate-500">Successful Revenue</p>
+            <p class="text-sm text-slate-500">Active voucher revenue</p>
             <p class="mt-2 text-2xl font-bold text-slate-900">NGN {{ number_format($revenue, 2) }}</p>
         </div>
     </div>

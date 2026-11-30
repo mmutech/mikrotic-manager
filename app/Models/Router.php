@@ -131,8 +131,8 @@ class Router extends Model
 
     /**
      * Routers a user may operate. Subscribers also need an active subscription
-     * covering the router; a null router_id is treated as a legacy subscription
-     * covering every router assigned to that user.
+     * covering the router. Only subscriptions explicitly migrated as legacy
+     * (metadata.legacy_global) with a null router_id cover every assigned router.
      */
     public function scopeVisibleTo(Builder $query, User $user, bool $requireSubscription = true): Builder
     {
@@ -145,7 +145,7 @@ class Router extends Model
         if ($requireSubscription && $user->requiresSubscription()) {
             // Do not use whereHas('subscriptions') here: that relation implicitly
             // requires subscriptions.router_id = routers.id and would exclude the
-            // legacy null-router subscriptions that cover every assigned router.
+            // explicitly marked legacy rows that still cover assigned routers.
             $query->whereExists(function ($query) use ($user): void {
                 $query->selectRaw(1)
                     ->from('subscriptions')
@@ -153,8 +153,11 @@ class Router extends Model
                     ->where('subscriptions.status', 'active')
                     ->where('subscriptions.expires_at', '>', now())
                     ->where(function ($query): void {
-                        $query->whereNull('subscriptions.router_id')
-                            ->orWhereColumn('subscriptions.router_id', 'routers.id');
+                        $query->whereColumn('subscriptions.router_id', 'routers.id')
+                            ->orWhere(function ($query): void {
+                                $query->whereNull('subscriptions.router_id')
+                                    ->where('subscriptions.metadata->legacy_global', true);
+                            });
                     });
             });
         }

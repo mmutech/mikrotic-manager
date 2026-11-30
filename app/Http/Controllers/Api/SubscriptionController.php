@@ -31,17 +31,30 @@ class SubscriptionController extends Controller
         /** @var User $user */
         $user = $request->user();
 
+        $filters = $request->validate([
+            'router' => ['nullable', 'string', 'max:64'],
+        ]);
+
+        $router = filled($filters['router'] ?? null)
+            ? $this->routerQueryFor($user, (string) $filters['router'])->first()
+            : null;
+
         $routerStates = collect($user->subscriptionStatesByRouter());
+        $active = $user->activeSubscription();
+        $routerActive = $router !== null ? $user->activeSubscription($router) : null;
 
         return $this->json([
             'requires_subscription' => $user->requiresSubscription(),
             'has_active_subscription' => $user->hasActiveSubscription(),
-            'active' => $user->activeSubscription() !== null
-                ? new SubscriptionResource($user->activeSubscription())
-                : null,
+            'active' => $active !== null ? new SubscriptionResource($active) : null,
             'pending' => $user->hasPendingSubscription(),
             'pending_count' => $routerStates->where('has_pending', true)->count(),
             'needs_renewal' => $routerStates->where('can_request', true)->isNotEmpty(),
+            'router_id' => $router?->getKey(),
+            'router_name' => $router?->name,
+            'router_has_active_subscription' => $router !== null ? $routerActive !== null : null,
+            'router_active' => $routerActive !== null ? new SubscriptionResource($routerActive) : null,
+            'router_pending' => $router !== null ? $user->hasPendingSubscription($router) : null,
             'routers' => $routerStates->map(function (array $state): array {
                 return [
                     'id' => $state['id'],
@@ -117,7 +130,7 @@ class SubscriptionController extends Controller
 
             throw ValidationException::withMessages([
                 'router_id' => $expiresAt !== null
-                    ? "{$router->name} is still active until {$expiresAt}. Renewal opens within ".config('mmutech.subscription.renewal_window_days', 7)." days of expiry."
+                    ? "{$router->name} is still active until {$expiresAt}. Renewal opens within ".config('mmutech.subscription.renewal_window_days', 7).' days of expiry.'
                     : "{$router->name} cannot be renewed yet.",
             ]);
         }
@@ -257,6 +270,9 @@ class SubscriptionController extends Controller
                 'history' => SubscriptionResource::collection(
                     $user->subscriptions()->latest()->limit(20)->get()
                 )->resolve($request),
+                'routers' => RouterResource::collection(
+                    Router::query()->visibleTo($request->user(), false)->orderBy('name')->get()
+                )->resolve($request),
             ],
         ]);
     }
@@ -267,14 +283,10 @@ class SubscriptionController extends Controller
 
         $validated = $request->validate([
             'type' => ['required', Rule::enum(SubscriptionType::class)],
-            'router_id' => ['sometimes', 'string', 'max:64'],
+            'router_id' => ['required', 'string', 'max:64'],
         ]);
 
-        $router = null;
-
-        if (isset($validated['router_id'])) {
-            $router = $this->routerQueryFor($request->user(), $validated['router_id'])->firstOrFail();
-        }
+        $router = $this->resolveRouter($request->user(), $validated['router_id']);
 
         $subscription = $service->activate($user, SubscriptionType::from($validated['type']), router: $router);
 
@@ -292,17 +304,23 @@ class SubscriptionController extends Controller
             'router_id' => ['sometimes', 'string', 'max:64'],
         ]);
 
+        $router = isset($validated['router_id'])
+            ? $this->resolveRouter($request->user(), $validated['router_id'])
+            : null;
+
         $query = $user->subscriptions()->where('status', 'pending');
 
         if (isset($validated['subscription_id'])) {
             $query->whereKey($validated['subscription_id']);
         }
 
-        if (isset($validated['router_id'])) {
-            $router = $this->resolveRouter($request->user(), $validated['router_id']);
+        if ($router !== null) {
             $query->where(function ($query) use ($router): void {
-                $query->whereNull('router_id')
-                    ->orWhere('router_id', $router->getKey());
+                $query->where('router_id', $router->getKey())
+                    ->orWhere(function ($query): void {
+                        $query->whereNull('router_id')
+                            ->where('metadata->legacy_global', true);
+                    });
             });
         }
 
@@ -314,7 +332,15 @@ class SubscriptionController extends Controller
             ]);
         }
 
-        $subscription = $service->activate($user, $pending->type, router: $pending->router);
+        $router ??= $pending->router;
+
+        if ($router === null) {
+            throw ValidationException::withMessages([
+                'router_id' => 'Select the router this legacy request should activate.',
+            ]);
+        }
+
+        $subscription = $service->activate($user, $pending->type, router: $router);
 
         return $this->json([
             'subscription' => new SubscriptionResource($subscription),
@@ -408,10 +434,20 @@ class SubscriptionController extends Controller
     {
         Gate::forUser($request->user())->authorize('viewAny', User::class);
 
-        $count = $service->deactivate($user);
+        $validated = $request->validate([
+            'router_id' => ['required', 'string', 'max:64'],
+        ]);
+
+        $router = $this->resolveRouter($request->user(), $validated['router_id']);
+        $count = $service->deactivate($user, $router);
 
         return $this->json([
             'deactivated' => $count,
-        ], 'Subscription deactivated.');
+            'router' => [
+                'id' => $router->getKey(),
+                'public_id' => $router->public_id,
+                'name' => $router->name,
+            ],
+        ], 'Subscription deactivated for '.$router->name.'.');
     }
 }

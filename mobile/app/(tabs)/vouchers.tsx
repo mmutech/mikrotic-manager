@@ -28,8 +28,12 @@ import { printVouchers } from '@/src/print/vouchers';
 import { theme } from '@/src/theme';
 import type { Identifier, Voucher } from '@/src/types';
 
+const DEFAULT_LIFECYCLE_FILTER = 'pending,available';
+
 const LIFECYCLE_OPTIONS = [
-  { label: 'All', value: '' },
+  { label: 'Pending & available', value: DEFAULT_LIFECYCLE_FILTER },
+  // { label: 'All', value: '' },
+  { label: 'Pending', value: 'pending' },
   { label: 'Available', value: 'available' },
   { label: 'Active', value: 'active' },
   { label: 'Exhausted', value: 'exhausted' },
@@ -49,6 +53,10 @@ function canProvision(voucher: Voucher): boolean {
   );
 }
 
+function canPrint(voucher: Voucher): boolean {
+  return voucher.actions?.print !== false && voucher.can_be_printed !== false;
+}
+
 function canRevoke(voucher: Voucher): boolean {
   return (
     voucher.actions?.revoke !== false &&
@@ -61,7 +69,7 @@ export default function VouchersScreen() {
   const router = useRouter();
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
-  const [lifecycle, setLifecycle] = useState('');
+  const [lifecycle, setLifecycle] = useState(DEFAULT_LIFECYCLE_FILTER);
   const [routerFilter, setRouterFilter] = useState('');
   const [selectedItems, setSelectedItems] = useState<Voucher[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
@@ -115,7 +123,7 @@ export default function VouchersScreen() {
     [selectedItems],
   );
   const printable = useMemo(
-    () => selectedItems.filter((voucher) => voucher.actions?.print !== false),
+    () => selectedItems.filter(canPrint),
     [selectedItems],
   );
   const provisionable = useMemo(() => selectedItems.filter(canProvision), [selectedItems]);
@@ -204,13 +212,13 @@ export default function VouchersScreen() {
           subtitle="Generate, provision, monitor, and revoke HotSpot vouchers"
           action={
             <View style={{ flexDirection: 'row', gap: 6 }}>
-              {/* <Button
+              <Button
                 label="Printer settings"
                 icon={Printer}
                 iconOnly
                 compact
                 onPress={() => router.push('/printer-settings')}
-              /> */}
+              />
               <Button
                 label="Generate"
                 icon={Plus}
@@ -374,10 +382,10 @@ function VoucherRow({
             tone={statusTone(voucher.lifecycle_status)}
           />
           <Badge label={connectionText} tone={statusTone(connectionStatus)} />
-          <Badge
+          {/* <Badge
             label={voucher.provisioning_label ?? voucher.provisioning_status ?? '—'}
             tone={statusTone(voucher.provisioning_status)}
-          />
+          /> */}
         </View>
       </Pressable>
     </View>

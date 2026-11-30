@@ -19,6 +19,7 @@ use Illuminate\Support\Str;
 use Mivo\LaravelMikrotikRos7\Services\HotspotManager;
 use Mivo\MikrotikRos7\Client;
 use Mivo\MikrotikRos7\Exceptions\MikrotikException;
+use Throwable;
 use UnexpectedValueException;
 
 class VoucherValiditySyncService
@@ -27,7 +28,41 @@ class VoucherValiditySyncService
         private readonly RouterConnectionFactory $connections,
         private readonly RouterApiRecorder $recorder,
         private readonly AuditLogger $audit,
+        private readonly ?VoucherUsageRecorderService $usageRecorder = null,
     ) {}
+
+    public function activate(Voucher $voucher, ?Carbon $when = null, ?string $correlationId = null): bool
+    {
+        $when ??= Carbon::now();
+        $correlationId ??= (string) Str::uuid();
+        $firstUsedAt = $voucher->first_used_at ?? $when;
+        $expiresAt = $voucher->firstUseExpiresAt($firstUsedAt, $when) ?? $voucher->expires_at;
+
+        $updated = Voucher::query()
+            ->whereKey($voucher->getKey())
+            ->where('provisioning_status', ProvisioningStatus::Provisioned->value)
+            ->whereIn('lifecycle_status', [
+                VoucherLifecycleStatus::Available->value,
+                VoucherLifecycleStatus::Active->value,
+                VoucherLifecycleStatus::Pending->value,
+            ])
+            ->update([
+                'lifecycle_status' => VoucherLifecycleStatus::Active->value,
+                'activated_at' => $voucher->activated_at ?? $when,
+                'first_used_at' => $firstUsedAt,
+                'expires_at' => $expiresAt,
+                'last_synced_at' => $when,
+            ]);
+
+        if ($updated === 1) {
+            $voucher->refresh();
+            $this->audit->record('voucher.first_used', $voucher, correlationId: $correlationId);
+
+            return true;
+        }
+
+        return false;
+    }
 
     public function sync(): void
     {
@@ -151,7 +186,7 @@ class VoucherValiditySyncService
 
                 $voucher->refresh();
 
-                $this->recordLiveUsage($voucher, $activeSessions, $now, $correlationId);
+                $this->usageRecorder()->record($voucher, $activeSessions, $now, $correlationId);
 
                 if ($voucher->expires_at !== null && $voucher->expires_at->lte($now)) {
                     $this->expireVoucher(
@@ -174,7 +209,7 @@ class VoucherValiditySyncService
                     $now,
                     $correlationId,
                 );
-            } catch (MikrotikException|UnexpectedValueException $exception) {
+            } catch (Throwable $exception) {
                 Log::error('Unable to synchronize voucher validity.', [
                     'router_id' => $router->getKey(),
                     'voucher_id' => $voucher->getKey(),
@@ -186,31 +221,26 @@ class VoucherValiditySyncService
 
     private function recordFirstUse(Voucher $voucher, Carbon $now, string $correlationId): void
     {
-        $firstUsedAt = $now->copy();
-        $expiresAt = $voucher->validity_seconds === null
-            ? null
-            : $firstUsedAt->copy()->addSeconds($voucher->validity_seconds);
+        if ($voucher->shouldActivateOnFirstUse()) {
+            $this->activate($voucher, $now, $correlationId);
 
+            return;
+        }
+
+        // Manually activated plans still keep a durable first-use timestamp,
+        // but they wait for an explicit activation instead of going live on
+        // the first observed session.
         $updated = Voucher::query()
             ->whereKey($voucher->getKey())
             ->whereNull('first_used_at')
-            ->where('provisioning_status', ProvisioningStatus::Provisioned->value)
-            ->whereIn('lifecycle_status', [
-                VoucherLifecycleStatus::Available->value,
-                VoucherLifecycleStatus::Active->value,
-                VoucherLifecycleStatus::Pending->value,
-            ])
             ->update([
-                'lifecycle_status' => VoucherLifecycleStatus::Active->value,
-                'activated_at' => $firstUsedAt,
-                'first_used_at' => $firstUsedAt,
-                'expires_at' => $expiresAt,
-                'last_synced_at' => $firstUsedAt,
+                'first_used_at' => $now,
+                'last_synced_at' => $now,
             ]);
 
         if ($updated === 1) {
             $voucher->refresh();
-            $this->audit->record('voucher.first_used', $voucher, correlationId: $correlationId);
+            $this->audit->record('voucher.first_use_recorded', $voucher, correlationId: $correlationId);
         }
     }
 
@@ -255,7 +285,13 @@ class VoucherValiditySyncService
         Carbon $now,
         string $correlationId,
     ): void {
-        if (! in_array($voucher->lifecycle_status, [
+        if ($voucher->provisioning_status !== ProvisioningStatus::Provisioned) {
+            return;
+        }
+
+        $isRetry = $voucher->lifecycle_status === VoucherLifecycleStatus::Exhausted;
+
+        if (! $isRetry && ! in_array($voucher->lifecycle_status, [
             VoucherLifecycleStatus::Available,
             VoucherLifecycleStatus::Active,
             VoucherLifecycleStatus::Pending,
@@ -263,28 +299,30 @@ class VoucherValiditySyncService
             return;
         }
 
-        if (! $voucher->isExhausted() && ! $voucher->hasExhaustedTimeAllowance()) {
+        if (! $isRetry && ! $voucher->isExhausted() && ! $voucher->hasExhaustedTimeAllowance()) {
             return;
         }
 
-        $updated = Voucher::query()
-            ->whereKey($voucher->getKey())
-            ->whereIn('lifecycle_status', [
-                VoucherLifecycleStatus::Available->value,
-                VoucherLifecycleStatus::Active->value,
-                VoucherLifecycleStatus::Pending->value,
-            ])
-            ->update([
-                'lifecycle_status' => VoucherLifecycleStatus::Exhausted->value,
-                'last_synced_at' => $now,
-            ]);
+        if (! $isRetry) {
+            $updated = Voucher::query()
+                ->whereKey($voucher->getKey())
+                ->whereIn('lifecycle_status', [
+                    VoucherLifecycleStatus::Available->value,
+                    VoucherLifecycleStatus::Active->value,
+                    VoucherLifecycleStatus::Pending->value,
+                ])
+                ->update([
+                    'lifecycle_status' => VoucherLifecycleStatus::Exhausted->value,
+                    'last_synced_at' => $now,
+                ]);
 
-        if ($updated !== 1) {
-            return;
+            if ($updated !== 1) {
+                return;
+            }
+
+            $voucher->refresh();
+            $this->audit->record('voucher.exhausted', $voucher, correlationId: $correlationId);
         }
-
-        $voucher->refresh();
-        $this->audit->record('voucher.exhausted', $voucher, correlationId: $correlationId);
 
         $this->disconnectAndRemoveUser($voucher, $activeSessions, $client, $hotspot, $correlationId);
 
@@ -298,118 +336,6 @@ class VoucherValiditySyncService
             ]);
 
         $voucher->refresh();
-    }
-
-    /**
-     * Accumulate live RouterOS session counters between syncs.
-     *
-     * @param  array<int, array<string, mixed>>  $activeSessions
-     */
-    private function recordLiveUsage(
-        Voucher $voucher,
-        array $activeSessions,
-        Carbon $now,
-        string $correlationId,
-    ): void {
-        if ($activeSessions === [] || ! in_array($voucher->lifecycle_status, [
-            VoucherLifecycleStatus::Available,
-            VoucherLifecycleStatus::Active,
-            VoucherLifecycleStatus::Pending,
-        ], true)) {
-            return;
-        }
-
-        $connectedSeconds = 0;
-        $totalBytes = 0;
-
-        foreach ($activeSessions as $session) {
-            $connectedSeconds = max($connectedSeconds, $this->sessionConnectedSeconds($session));
-            $totalBytes = max($totalBytes, $this->sessionTotalBytes($session));
-        }
-
-        $sessionId = (string) ($activeSessions[0]['.id'] ?? '');
-        $metadata = is_array($voucher->metadata) ? $voucher->metadata : [];
-        $lastSample = $metadata['live_usage_sample'] ?? null;
-
-        $deltaSeconds = $connectedSeconds;
-        $deltaBytes = $totalBytes;
-
-        if (is_array($lastSample)
-            && ($lastSample['session_id'] ?? null) === $sessionId
-            && (int) ($lastSample['connected_seconds'] ?? 0) <= $connectedSeconds
-        ) {
-            $deltaSeconds = $connectedSeconds - (int) $lastSample['connected_seconds'];
-            $deltaBytes = max(0, $totalBytes - (int) ($lastSample['total_bytes'] ?? 0));
-        }
-
-        $metadata['live_usage_sample'] = [
-            'session_id' => $sessionId,
-            'connected_seconds' => $connectedSeconds,
-            'total_bytes' => $totalBytes,
-            'seen_at' => $now->toIso8601String(),
-        ];
-
-        Voucher::query()
-            ->whereKey($voucher->getKey())
-            ->update([
-                'time_used_seconds' => (int) $voucher->time_used_seconds + $deltaSeconds,
-                'used_bytes' => (int) $voucher->used_bytes + $deltaBytes,
-                'metadata' => $metadata,
-                'last_synced_at' => $now,
-            ]);
-
-        $voucher->refresh();
-    }
-
-    /**
-     * @param  array<string, mixed>  $session
-     */
-    private function sessionConnectedSeconds(array $session): int
-    {
-        $value = $session['connected_seconds'] ?? $session['uptime'] ?? $session['uptime-seconds'] ?? null;
-
-        if (is_numeric($value)) {
-            return max(0, (int) $value);
-        }
-
-        if (! is_string($value)) {
-            return 0;
-        }
-
-        $seconds = 0;
-
-        if (preg_match('/(\d+)\s*w/', $value, $weeks) === 1) {
-            $seconds += (int) $weeks[1] * 604800;
-        }
-
-        if (preg_match('/(\d+)\s*d/', $value, $days) === 1) {
-            $seconds += (int) $days[1] * 86400;
-        }
-
-        if (preg_match('/(\d+):(\d{1,2}):(\d{1,2})/', $value, $clock) === 1) {
-            $seconds += (int) $clock[1] * 3600 + (int) $clock[2] * 60 + (int) $clock[3];
-        } elseif (preg_match('/(\d{1,2}):(\d{1,2})/', $value, $clock) === 1) {
-            $seconds += (int) $clock[1] * 60 + (int) $clock[2];
-        }
-
-        return $seconds;
-    }
-
-    /**
-     * @param  array<string, mixed>  $session
-     */
-    private function sessionTotalBytes(array $session): int
-    {
-        foreach (['total_bytes', 'bytes-total'] as $key) {
-            if (isset($session[$key]) && is_numeric($session[$key])) {
-                return max(0, (int) $session[$key]);
-            }
-        }
-
-        $rx = $session['rx_bytes'] ?? $session['bytes-in'] ?? $session['rx-bytes'] ?? 0;
-        $tx = $session['tx_bytes'] ?? $session['bytes-out'] ?? $session['tx-bytes'] ?? 0;
-
-        return max(0, (int) (is_numeric($rx) ? $rx : 0)) + max(0, (int) (is_numeric($tx) ? $tx : 0));
     }
 
     /**
@@ -526,8 +452,14 @@ class VoucherValiditySyncService
                         $query->where('lifecycle_status', VoucherLifecycleStatus::Expired->value)
                             ->whereNotNull('expires_at')
                             ->where('expires_at', '<=', $now);
-                    });
+                    })
+                    ->orWhere('lifecycle_status', VoucherLifecycleStatus::Exhausted->value);
             });
+    }
+
+    private function usageRecorder(): VoucherUsageRecorderService
+    {
+        return $this->usageRecorder ?? app(VoucherUsageRecorderService::class);
     }
 
     private function elapsedMs(int $started): int

@@ -32,7 +32,7 @@ class VoucherFactory extends Factory
             'upload_speed_kbps' => $plan->upload_speed_kbps,
             'download_speed_kbps' => $plan->download_speed_kbps,
             'validity_seconds' => $plan->validity_seconds,
-            'lifecycle_status' => VoucherLifecycleStatus::Available->value,
+            'lifecycle_status' => VoucherLifecycleStatus::Pending->value,
             'provisioning_status' => 'pending',
         ];
     }

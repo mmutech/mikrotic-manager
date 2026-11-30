@@ -97,8 +97,13 @@ class User extends Authenticatable
 
         if ($router !== null) {
             $query->where(function ($query) use ($router): void {
-                $query->whereNull('router_id')
-                    ->orWhere('router_id', $router->getKey());
+                $query->where('router_id', $router->getKey())
+                    ->orWhere(function ($query): void {
+                        // Only legacy rows explicitly marked during migration
+                        // still cover every assigned router.
+                        $query->whereNull('router_id')
+                            ->where('metadata->legacy_global', true);
+                    });
             });
         }
 
@@ -111,8 +116,11 @@ class User extends Authenticatable
 
         if ($router !== null) {
             $query->where(function ($query) use ($router): void {
-                $query->whereNull('router_id')
-                    ->orWhere('router_id', $router->getKey());
+                $query->where('router_id', $router->getKey())
+                    ->orWhere(function ($query): void {
+                        $query->whereNull('router_id')
+                            ->where('metadata->legacy_global', true);
+                    });
             });
         }
 
@@ -190,8 +198,9 @@ class User extends Authenticatable
     }
 
     /**
-     * Every router the user may renew, with its own subscription state. Legacy
-     * subscriptions with a null router_id count as covering every router.
+     * Every router the user may renew, with its own subscription state. Only
+     * migrated legacy subscriptions (metadata.legacy_global) with a null
+     * router_id still cover every router.
      *
      * @return array<int, array<string, mixed>>
      */

@@ -68,8 +68,10 @@ flowchart TD
     H --> I[Authorize and dispatch provision job]
     I --> J[Queue worker adds hotspot user and plan limits]
     J --> K{Router operation succeeds?}
-    K -->|Yes| L[Mark provisioned; pending lifecycle becomes active]
-    K -->|No| M[Record failure; mark provisioning failed; retry job]
+    K -->|Yes| K2{RouterOS read-back confirms an enabled user?}
+    K2 -->|Yes| L[Mark provisioned; activation policy decides first-use state]
+    K2 -->|No| M[Record verification failure; mark provisioning failed; retry job]
+    K -->|No| M
     L --> N[Audit result]
     M --> N
     N --> O[Authorized user requests revocation]
@@ -80,7 +82,11 @@ flowchart TD
     R -->|No| T[Record failure and retry job]
 ```
 
-Voucher lifecycle and provisioning status are separate. Voucher generation does not itself provision credentials, and the payment verification flow does not automatically generate or provision vouchers.
+Voucher lifecycle and provisioning status are separate but start together: generated vouchers are `Pending` until provisioning succeeds, then become `Available`. A failed provisioning attempt returns the voucher to `Pending`. Voucher list screens default to showing `Pending` and `Available` vouchers; the lifecycle filter also accepts comma-separated values through the API. Generation snapshots the plan's validity length, validity start, activation policy, and expiry policy so later plan edits cannot change an issued voucher. Verified purchases generate vouchers through the same generation service and queue provisioning through an idempotent fulfilment service; duplicate callbacks never duplicate vouchers.
+
+Revenue is calculated from vouchers whose lifecycle is `Active` only. It sums the price snapshotted on each voucher's plan and is scoped to the routers visible to the requesting user; `Available`, `Pending`, `Expired`, `Exhausted`, and `Revoked` vouchers do not contribute.
+
+The validity sync reads active RouterOS sessions and writes durable session and usage samples before marking first use. An `auto` activation voucher becomes `Active` on first use; a `manual` activation voucher records first use but waits for explicit activation. Expiry starts from the snapshot for `purchase` validity, from first use for `first_use` validity, and from activation for `activation` validity; `rolling` validity sets no fixed expiry. `Expired` wins over `Exhausted`, and `Exhausted` vouchers remain eligible for synchronization until RouterOS user removal succeeds.
 
 ## 4. Purchase and Paystack payment
 
@@ -97,12 +103,12 @@ flowchart TD
     I -->|Invalid supplied signature| J[Reject with 401]
     I -->|Valid or signature check skipped| K[Verify reference with Paystack]
     K --> L{Verified transaction status}
-    L -->|Success| M[Mark transaction success; mark unfulfilled purchase paid]
+    L -->|Success| M[Mark transaction success; mark purchase paid and fulfil vouchers]
     L -->|Abandoned| N[Mark transaction abandoned]
     L -->|Other gateway result| O[Mark transaction failed]
 ```
 
-The payment path is implemented as services and callback/webhook endpoints. Subscription renewals now have a customer-facing Paystack checkout; customer purchases still have no checkout action or automatic voucher fulfillment in the UI. The webhook requires a configured secret and validates the Paystack signature. Callback verification errors are logged but not rethrown; if no matching transaction is found, the callback can still display a generic processed message.
+The payment path is implemented as services and callback/webhook endpoints. Subscription renewals and customer purchases both have customer-facing Paystack checkout. A verified purchase is marked fulfilled only after its vouchers are generated and queued for provisioning; failed fulfilment is recorded for a later callback retry. The webhook requires a configured secret and validates the Paystack signature. Callback verification errors are logged but not rethrown; if no matching transaction is found, the callback can still display a generic processed message.
 
 ## 5. Subscription renewal and administration
 
@@ -163,13 +169,20 @@ Use isolated database fixtures and fake queues/HTTP/router gateways where applic
 
 | ID | Scenario and steps | Expected result | Coverage |
 |---|---|---|---|
-| VCH-01 | Generate vouchers using an accessible router, active plan belonging to it, valid quantity, and optional alphanumeric prefix. | Requested count is created with unique usernames, pending lifecycle/provisioning states, and a generation audit event. | Recommended |
-| VCH-02 | Attempt generation with an inaccessible router, inactive/cross-router plan, quantity outside 1-100, or invalid prefix. | Request is denied or validation fails; no vouchers are created. | Partial: `VoucherPolicyTest` checks generate permission |
-| VCH-03 | Attempt to provision or revoke without the corresponding permission. | Action is forbidden; no queue job is dispatched and voucher state is unchanged. | Partial: `VoucherPolicyTest` checks revoke permission |
-| VCH-04 | Provision a pending voucher with a successful fake router connection. | Router receives the correct username, password, plan profile, and configured data/time limits; provisioning becomes provisioned and pending lifecycle becomes active. | Recommended |
-| VCH-05 | Provision when the router operation fails. | Failure is recorded, provisioning becomes failed, exception is rethrown for queue retry, and final job failure leaves voucher visibly failed. | Recommended |
-| VCH-06 | Revoke a successfully provisioned voucher with a successful router response. | Router user is removed; provisioning becomes removed; lifecycle becomes revoked; revocation time and audit event are saved. | Recommended |
-| VCH-07 | Revoke when the router is unavailable through all retries. | The voucher must not be reported as successfully removed; failure is observable and retry/final-failure state is consistent. | Recommended; final revocation failure currently has no job `failed()` state update |
+| VCH-01 | Generate vouchers using an accessible router, active plan belonging to it, valid quantity, and optional alphanumeric prefix. | Requested count is created with router-scoped unique usernames, pending lifecycle/provisioning states, snapshotted policy fields, and a generation audit event. | Existing: `MobileApiTest`, `VoucherPolicyAndUsageTest` |
+| VCH-02 | Generate when a username already exists on the router; then reuse the same username on another router. | The collision is skipped on the original router, unique usernames are returned, and the same username is allowed on a different router. | Existing: `VoucherPolicyAndUsageTest` |
+| VCH-03 | Attempt generation with an inaccessible router, inactive/cross-router plan, quantity outside 1-100, or invalid prefix. | Request is denied or validation fails; no vouchers are created. | Partial: `VoucherPolicyTest` checks generate permission |
+| VCH-04 | Attempt to provision or revoke without the corresponding permission. | Action is forbidden; no queue job is dispatched and voucher state is unchanged. | Partial: `VoucherPolicyTest` checks revoke permission |
+| VCH-05 | Provision a pending voucher with a successful fake router connection. | Router receives the correct username, password, profile, and limits; RouterOS read-back confirms an enabled user; provisioning becomes provisioned and lifecycle becomes `Available`. | Existing: `VoucherProvisioningTest` |
+| VCH-06 | Provision when the write fails or the RouterOS read-back shows a missing/disabled user. | Failure is recorded, provisioning becomes failed, lifecycle returns to `Pending`, exception is rethrown for queue retry, and final job failure leaves voucher visibly pending. | Existing: `VoucherProvisioningTest` |
+| VCH-07 | Revoke a successfully provisioned voucher with a successful router response. | Router user is removed; provisioning becomes removed; lifecycle becomes revoked; revocation time and audit event are saved. | Existing: `VoucherProvisioningTest` |
+| VCH-08 | Revoke when the router is unavailable through all retries. | The voucher must not be reported as successfully removed; failure is observable and retry/final-failure state is consistent. | Recommended; final revocation failure currently has no job `failed()` state update |
+| VCH-09 | Observe active RouterOS sessions across two syncs, then end one session. | `hotspot_sessions` and `voucher_usage` records are saved; concurrent usage is summed; repeated polling does not double count; ended sessions are closed. | Existing: `VoucherPolicyAndUsageTest` |
+| VCH-10 | Apply `auto`/`manual` activation and `purchase`/`first_use`/`activation`/`rolling` validity policies. | First-use activation follows the snapshot; purchase expiry stays fixed; rolling validity has no fixed expiry; activation validity starts on explicit activation. | Existing: `VoucherPolicyAndUsageTest` |
+| VCH-11 | Exhaust a voucher when RouterOS removal first fails and retry synchronization. | Voucher stays `Exhausted`/`Provisioned` after failure, then becomes `Removed` after the successful retry. | Existing: `VoucherPolicyAndUsageTest` |
+| VCH-12 | Request print from the API for pending, provisioned, and exhausted vouchers. | `can_be_printed` and `actions.print` are true only for a provisioned, usable voucher. | Existing: `VoucherPolicyAndUsageTest`, `MobileApiTest` |
+| VCH-13 | Open the voucher list on web or mobile, then change the lifecycle filter. | The list initially shows `Pending` and `Available` vouchers; comma-separated API filters return only the requested statuses. | Existing: `MobileApiTest`, `VoucherProvisioningTest` |
+| VCH-14 | Compare revenue from available, pending, and active vouchers for the same plan. | Revenue includes only `Active` vouchers and sums the plan price snapshot; paid transactions and other lifecycle states do not contribute. | Existing: `MobileApiTest` |
 
 ### Payments
 
@@ -177,10 +190,10 @@ Use isolated database fixtures and fake queues/HTTP/router gateways where applic
 |---|---|---|---|
 | PAY-01 | Create a purchase and initialize checkout with a successful Paystack HTTP response. | Purchase remains pending; pending transaction contains the expected amount in minor units, reference, and checkout response. | Recommended; no payment test file found |
 | PAY-02 | Initialize checkout with a failed/non-success Paystack response. | Transaction is marked failed with gateway response/reason; initialization returns an error. | Recommended |
-| PAY-03 | Verify a known reference with gateway status `success`. | Transaction becomes successful with verification/payment timestamps; associated unfulfilled purchase becomes paid. | Recommended |
+| PAY-03 | Verify a known reference with gateway status `success`. | Transaction becomes successful with verification/payment timestamps; a purchase becomes fulfilled with vouchers queued for provisioning; a paid subscription is activated. | Existing: `PurchaseFulfillmentTest`, `SubscriptionPaymentFlowTest` |
 | PAY-04 | Verify references with `abandoned`, failed, and unknown local transaction outcomes. | Transaction state reflects the gateway result; unknown local reference does not create or alter a transaction. | Recommended |
 | PAY-05 | Send a webhook with a configured secret and invalid signature, then with a valid signature and `charge.success`. | Invalid signature receives 401 and performs no verification; valid event triggers server-side verification. | Recommended |
-| PAY-06 | Send the same successful webhook more than once. | Repeated delivery does not create duplicate financial effects or unintended state transitions. | Recommended; webhook event idempotency is not evident in the inspected handler |
+| PAY-06 | Send the same successful webhook more than once. | Repeated delivery does not create duplicate vouchers or financial effects; fulfilment remains idempotent. | Existing: `PurchaseFulfillmentTest` |
 | PAY-07 | Return a verification error during the browser callback for a reference linked to a purchase. | Error is logged; callback must not report or display the payment as verified. | Recommended; currently logs the error but can display “Payment verified.” |
 
 ### Subscriptions

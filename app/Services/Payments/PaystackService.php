@@ -10,6 +10,7 @@ use App\Models\Purchase;
 use App\Models\Router;
 use App\Models\Transaction;
 use App\Services\SubscriptionService;
+use App\Services\Vouchers\PurchaseFulfillmentService;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -18,10 +19,13 @@ use Throwable;
 class PaystackService
 {
     private string $baseUrl;
+
     private string $secret;
 
-    public function __construct(private readonly SubscriptionService $subscriptions)
-    {
+    public function __construct(
+        private readonly SubscriptionService $subscriptions,
+        private readonly PurchaseFulfillmentService $fulfillment,
+    ) {
         $this->baseUrl = config('services.paystack.base_url');
         $this->secret = config('services.paystack.secret') ?? '';
     }
@@ -74,6 +78,7 @@ class PaystackService
             $transaction->update([
                 'gateway_response' => $data,
             ]);
+
             return [
                 'authorization_url' => $data['data']['authorization_url'] ?? null,
                 'access_code' => $data['data']['access_code'] ?? null,
@@ -129,8 +134,19 @@ class PaystackService
                 $transaction->update($update);
 
                 $purchase = $transaction->purchase;
-                if ($purchase && $purchase->status === PurchaseStatus::PendingPayment) {
+                $purchaseWasPending = $purchase && $purchase->status === PurchaseStatus::PendingPayment;
+
+                if ($purchaseWasPending) {
                     $purchase->update(['status' => PurchaseStatus::Paid]);
+                }
+
+                if ($purchase && ($purchaseWasPending || in_array($purchase->status, [
+                    PurchaseStatus::Paid,
+                    PurchaseStatus::Provisioning,
+                    PurchaseStatus::Fulfilled,
+                    PurchaseStatus::Failed,
+                ], true))) {
+                    $this->fulfillment->fulfill($purchase->fresh());
                 }
 
                 $subscription = $transaction->subscription;

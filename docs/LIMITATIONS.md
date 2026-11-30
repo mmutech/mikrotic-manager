@@ -17,6 +17,10 @@
 - A daily scheduler job sends one push/in-app reminder per expiring subscription during that window (`MMUTECH_SUBSCRIPTION_REMINDER_TIME`, default `08:00`), respecting the account notification preference.
 - Renewals can be paid through Paystack (automatic activation) or approved manually by a super-admin.
 - Activating while a router's subscription is still valid extends from that router's expiry. Other routers are unaffected.
+- Manual activation and deactivation require a router, and the API rejects router-less activation/deactivation requests.
+- Operational API middleware verifies the subscription for the router named by the route, query string, or request body; an active subscription for a different router is rejected.
+- Null-router subscriptions are grandfathered only when `metadata.legacy_global` was set by the router-specific migration. New subscriptions always have a router, and a router deletion cascades its subscriptions instead of converting them to global coverage.
+- MySQL enforces at most one active subscription per `(user_id, router_id)` with a generated unique key; application code also locks the user row before replacing a subscription.
 
 ## Technical Limitations
 - **DNS Rebinding**: `RouterHostPolicy` validates at request time but DNS can change between validation and connection. Production must enforce egress filtering at network layer.

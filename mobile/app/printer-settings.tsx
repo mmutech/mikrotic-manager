@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Linking, Platform, View } from 'react-native';
 
 import {
   Badge,
@@ -18,6 +18,8 @@ import {
   connectPrinter,
   disconnectPrinter,
   findAvailablePrinters,
+  openAppSettings,
+  openBluetoothSettings,
   printerErrorText,
   readPrinterStatus,
   subscribeToConnectionChanged,
@@ -40,19 +42,25 @@ const PAPER_OPTIONS: Array<{ label: string; value: PaperWidth }> = [
   { label: '80mm', value: '80mm' },
 ];
 
+const INITIAL_STATUS: PrinterStatus = {
+  supported: false,
+  bluetoothEnabled: false,
+  connected: false,
+  address: null,
+  issue: 'unsupported_platform',
+  message: null,
+};
+
 export default function PrinterSettingsScreen() {
   const { register } = useRefresh();
   const [settings, setSettings] = useState<PrinterSettings>(DEFAULT_PRINTER_SETTINGS);
-  const [status, setStatus] = useState<PrinterStatus>({
-    supported: false,
-    bluetoothEnabled: false,
-    connected: false,
-    address: null,
-  });
+  const [status, setStatus] = useState<PrinterStatus>(INITIAL_STATUS);
   const [devices, setDevices] = useState<PrinterDevice[]>([]);
+  const [scanned, setScanned] = useState(false);
   const [loadingInitial, setLoadingInitial] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const autoScanned = useRef(false);
 
   const reload = useCallback(async () => {
     const [nextSettings, nextStatus] = await Promise.all([
@@ -91,31 +99,73 @@ export default function PrinterSettingsScreen() {
     };
   }, [reload]);
 
-  async function run(key: string, action: () => Promise<void>): Promise<void> {
+  async function run(
+    key: string,
+    action: () => Promise<void>,
+    silent = false,
+  ): Promise<void> {
     if (busy) return;
 
     setBusy(key);
-    setNotice(null);
+
+    if (!silent) setNotice(null);
 
     try {
       await action();
     } catch (error) {
-      setNotice(printerErrorText(error));
+      if (!silent) setNotice(printerErrorText(error));
     } finally {
       setBusy(null);
     }
   }
 
-  function handleScan(): void {
-    void run('scan', async () => {
+  const scanPrinters = useCallback(async (silent = false): Promise<void> => {
+    await run('scan', async () => {
       const found = await findAvailablePrinters();
+
       setDevices(found);
-      setNotice(
-        found.length > 0
-          ? `${found.length} printer(s) found.`
-          : 'No printers found. On Android, pair the printer in system Bluetooth settings first.',
-      );
-    });
+      setScanned(true);
+
+      if (!silent) {
+        setNotice(
+          found.length > 0
+            ? `${found.length} printer(s) found.`
+            : Platform.OS === 'android'
+              ? 'No paired printers found. Pair the printer in Android Bluetooth settings, allow Nearby devices, then scan again.'
+              : 'No printers found. Keep the printer on and nearby, then scan again.',
+        );
+      }
+    }, silent);
+  }, [busy]);
+
+  useEffect(() => {
+    if (loadingInitial || !status.supported || autoScanned.current) return;
+
+    autoScanned.current = true;
+    void scanPrinters(true);
+  }, [loadingInitial, status.supported, scanPrinters]);
+
+  const visibleDevices = useMemo(() => {
+    const list = [...devices];
+    const addresses = [status.address, settings.address].filter(
+      (address): address is string => Boolean(address),
+    );
+
+    for (const address of addresses) {
+      if (list.some((device) => device.address === address)) continue;
+
+      list.unshift({
+        name: settings.name ?? (address === status.address ? 'Connected printer' : 'Selected printer'),
+        address,
+        bonded: true,
+      });
+    }
+
+    return list;
+  }, [devices, settings.address, settings.name, status.address]);
+
+  function handleScan(): void {
+    void scanPrinters(false);
   }
 
   function handleConnect(device: PrinterDevice): void {
@@ -128,15 +178,18 @@ export default function PrinterSettingsScreen() {
   }
 
   function handleConnectSelected(): void {
-    const address = settings.address;
+    const address = settings.address ?? status.address;
 
     if (!address) {
-      setNotice('Select a printer from the scan list first.');
+      setNotice('Scan for printers, then select one. A printer paired in system Bluetooth settings will appear in the list.');
       return;
     }
 
     void run('connect-selected', async () => {
       await connectPrinter(address);
+      if (!settings.name) {
+        await savePrinterSelection(address, 'Printer');
+      }
       await reload();
       setNotice('Printer connected.');
     });
@@ -169,6 +222,26 @@ export default function PrinterSettingsScreen() {
     });
   }
 
+  function handleOpenBluetoothSettings(): void {
+    void openBluetoothSettings().catch((error) => {
+      setNotice(printerErrorText(error));
+    });
+  }
+
+  function handleOpenAppSettings(): void {
+    void openAppSettings().catch((error) => {
+      setNotice(printerErrorText(error));
+    });
+  }
+
+  const availabilityLabel = status.supported
+    ? 'Ready'
+    : status.issue === 'expo_go'
+      ? 'Dev build required'
+      : status.issue === 'native_module_missing'
+        ? 'Build update required'
+        : 'Not available';
+
   return (
     <Screen
       header={
@@ -190,7 +263,15 @@ export default function PrinterSettingsScreen() {
             <LoadingState label="Loading printer settings…" />
           ) : (
             <>
-              <InfoRow label="Availability" value={status.supported ? 'Bluetooth printing' : 'Native build required'} />
+              <InfoRow
+                label="Availability"
+                value={
+                  <Badge
+                    label={availabilityLabel}
+                    tone={status.supported ? 'success' : 'warning'}
+                  />
+                }
+              />
               <InfoRow label="Bluetooth" value={status.bluetoothEnabled ? 'On' : 'Off or unavailable'} />
               <InfoRow
                 label="Connection"
@@ -201,19 +282,55 @@ export default function PrinterSettingsScreen() {
                   />
                 }
               />
-              <InfoRow label="Selected printer" value={settings.name ?? 'None'} />
-              <InfoRow label="Address" value={settings.address ?? '—'} />
+              <InfoRow
+                label="Selected printer"
+                value={settings.name ?? (settings.address ? 'Selected by address' : 'None')}
+              />
+              <InfoRow label="Address" value={settings.address ?? status.address ?? '—'} />
               <InfoRow label="Paper width" value={settings.paperWidth} />
-              {!status.supported ? (
-                <InfoRow
-                  label="Note"
-                  value="Bluetooth printing works in an Android or iOS development build. Web and Expo Go use PDF printing."
-                />
-              ) : null}
+              {status.message ? <InfoRow label="Note" value={status.message} /> : null}
             </>
           )}
         </Card>
       </Section>
+
+      {!status.supported ? (
+        <Section title="Printer setup">
+          <Card>
+            {status.issue === 'expo_go' ? (
+              <InfoRow
+                label="Expo Go"
+                value="Bluetooth settings and permissions cannot be opened from Expo Go. Open Android Settings → Connected devices → Pair new device manually, then install the NetVouch development build."
+              />
+            ) : (
+              <>
+                {Platform.OS === 'android' ? (
+                  <>
+                    <Button
+                      label="Open Bluetooth settings"
+                      variant="secondary"
+                      compact
+                      onPress={handleOpenBluetoothSettings}
+                    />
+                    <View style={{ height: 10 }} />
+                  </>
+                ) : null}
+                <Button
+                  label="Open app settings"
+                  variant="ghost"
+                  compact
+                  onPress={handleOpenAppSettings}
+                />
+                <View style={{ height: 10 }} />
+              </>
+            )}
+            <InfoRow
+              label="Pairing"
+              value="Bluetooth printing needs the NetVouch development build on a real device. Expo Go and web use PDF printing."
+            />
+          </Card>
+        </Section>
+      ) : null}
 
       <Section title="Paper width">
         <Card>
@@ -231,7 +348,7 @@ export default function PrinterSettingsScreen() {
       <Section title="Find printers">
         <Card>
           <Button
-            label="Scan for printers"
+            label={scanned ? 'Refresh printer list' : 'Scan for printers'}
             variant="secondary"
             compact
             loading={busy === 'scan'}
@@ -241,15 +358,15 @@ export default function PrinterSettingsScreen() {
           <View style={{ height: 10 }} />
           <InfoRow
             label="Android"
-            value="Pair the printer in system Bluetooth settings, then scan here."
+            value="Paired Bluetooth printers are loaded automatically. Pair in system Bluetooth settings, allow Nearby devices, then refresh here."
           />
           <InfoRow
             label="iOS"
             value="Keep the printer on and nearby. Scanning takes about five seconds."
           />
 
-          {devices.length > 0 ? (
-            devices.map((device) => {
+          {visibleDevices.length > 0 ? (
+            visibleDevices.map((device) => {
               const isConnected = status.address === device.address && status.connected;
 
               return (
@@ -274,7 +391,14 @@ export default function PrinterSettingsScreen() {
               );
             })
           ) : (
-            <ListRow title="No printers found yet." subtitle="Run a scan to see available devices." />
+            <ListRow
+              title={scanned ? 'No printers found.' : 'No printers found yet.'}
+              subtitle={
+                scanned
+                  ? 'Pair the printer in system Bluetooth settings, then refresh.'
+                  : 'Run a scan to see available devices.'
+              }
+            />
           )}
         </Card>
       </Section>
@@ -285,7 +409,7 @@ export default function PrinterSettingsScreen() {
             label="Connect selected printer"
             compact
             loading={busy === 'connect-selected'}
-            disabled={!status.supported || !settings.address || status.connected || busy !== null}
+            disabled={!status.supported || (!settings.address && !status.address) || status.connected || busy !== null}
             onPress={handleConnectSelected}
           />
           <View style={{ height: 10 }} />

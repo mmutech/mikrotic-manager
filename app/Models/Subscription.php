@@ -15,6 +15,7 @@ class Subscription extends Model
     protected $fillable = [
         'user_id',
         'router_id',
+        'active_router_key',
         'plan',
         'type',
         'status',
@@ -24,6 +25,15 @@ class Subscription extends Model
         'currency',
         'metadata',
     ];
+
+    protected static function booted(): void
+    {
+        static::saving(function (Subscription $subscription): void {
+            $subscription->active_router_key = $subscription->status === 'active' && $subscription->router_id !== null
+                ? $subscription->user_id.':'.$subscription->router_id
+                : null;
+        });
+    }
 
     protected function casts(): array
     {

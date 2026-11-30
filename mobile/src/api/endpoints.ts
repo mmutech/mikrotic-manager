@@ -49,7 +49,7 @@ export interface GenerateVouchersInput {
 
 export interface ActivateSubscriptionInput {
   type: string;
-  router_id?: Identifier;
+  router_id: Identifier;
 }
 
 export interface SubscriptionActionInput {
@@ -90,6 +90,7 @@ export interface RouterDetail extends RouterRecord {
 export interface SubscriptionUserDetail extends User {
   meta?: {
     history?: Subscription[];
+    routers?: RouterRecord[];
   };
 }
 
@@ -215,9 +216,16 @@ export const api = {
         body: input,
       });
     },
-    deactivate(id: Identifier): Promise<{ deactivated: number }> {
-      return apiClient.data<{ deactivated: number }>(`/subscriptions/${segment(id)}/deactivate`, {
+    deactivate(
+      id: Identifier,
+      input: SubscriptionActionInput & { router_id: Identifier },
+    ): Promise<{ deactivated: number; router?: { id: Identifier; public_id?: string | null; name: string } }> {
+      return apiClient.data<{
+        deactivated: number;
+        router?: { id: Identifier; public_id?: string | null; name: string };
+      }>(`/subscriptions/${segment(id)}/deactivate`, {
         method: 'POST',
+        body: input,
       });
     },
   },

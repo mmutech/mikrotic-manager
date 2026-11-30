@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
 
 class Voucher extends Model
 {
@@ -32,6 +33,7 @@ class Voucher extends Model
         'download_speed_kbps',
         'validity_seconds',
         'validity_starts',
+        'activation_policy',
         'expiry_policy',
         'lifecycle_status',
         'provisioning_status',
@@ -156,6 +158,91 @@ class Voucher extends Model
         return $this->expires_at !== null && $this->expires_at->isPast();
     }
 
+    /**
+     * Snapshot first, then plan default, then a safe legacy fallback. Vouchers
+     * created before activation_policy existed must continue to auto-activate.
+     */
+    public function activationPolicy(): string
+    {
+        $value = $this->normalizePolicy($this->activation_policy);
+
+        if ($value !== null) {
+            return $value === 'manual' ? 'manual' : 'auto';
+        }
+
+        $planValue = $this->normalizePolicy($this->plan?->activation_policy);
+
+        return $planValue === 'manual' ? 'manual' : 'auto';
+    }
+
+    public function shouldActivateOnFirstUse(): bool
+    {
+        return $this->activationPolicy() !== 'manual';
+    }
+
+    public function validityStarts(): string
+    {
+        $value = $this->normalizePolicy($this->validity_starts)
+            ?? $this->normalizePolicy($this->plan?->validity_starts)
+            ?? 'first_use';
+
+        return in_array($value, ['purchase', 'first_use', 'activation'], true)
+            ? $value
+            : 'first_use';
+    }
+
+    public function expiryPolicy(): string
+    {
+        $value = $this->normalizePolicy($this->expiry_policy)
+            ?? $this->normalizePolicy($this->plan?->expiry_policy)
+            ?? 'calendar';
+
+        return $value === 'rolling' ? 'rolling' : 'calendar';
+    }
+
+    /**
+     * Expiry created by the first observed use. Purchase-based validity keeps
+     * the expiry snapshotted at issuance instead.
+     */
+    public function firstUseExpiresAt(Carbon $firstUsedAt, ?Carbon $activatedAt = null): ?Carbon
+    {
+        if ($this->validity_seconds === null || (int) $this->validity_seconds <= 0
+            || $this->expiryPolicy() === 'rolling') {
+            return null;
+        }
+
+        $starts = $this->validityStarts();
+
+        if (! in_array($starts, ['first_use', 'activation'], true)) {
+            return null;
+        }
+
+        $startAt = $starts === 'activation' ? ($activatedAt ?? $firstUsedAt) : $firstUsedAt;
+
+        return $startAt->copy()->addSeconds((int) $this->validity_seconds);
+    }
+
+    /**
+     * Expiry snapshotted when a voucher is generated. Only purchase-based
+     * calendar validity can be fixed before the customer first uses it.
+     *
+     * @param  array{validity_seconds?: int|string|null, validity_starts?: string|null, expiry_policy?: string|null}  $plan
+     */
+    public static function snapshotExpiry(array $plan, Carbon $issuedAt): ?Carbon
+    {
+        $validitySeconds = $plan['validity_seconds'] ?? null;
+        $validityStarts = strtolower(trim((string) ($plan['validity_starts'] ?? 'first_use')));
+        $expiryPolicy = strtolower(trim((string) ($plan['expiry_policy'] ?? 'calendar')));
+
+        if ($validitySeconds === null || (int) $validitySeconds <= 0 || $expiryPolicy === 'rolling') {
+            return null;
+        }
+
+        return $validityStarts === 'purchase'
+            ? $issuedAt->copy()->addSeconds((int) $validitySeconds)
+            : null;
+    }
+
     public function isUsable(): bool
     {
         if (! $this->lifecycle_status->isUsable()) {
@@ -184,7 +271,8 @@ class Voucher extends Model
 
     public function canBePrinted(): bool
     {
-        if (! $this->lifecycle_status->isUsable()) {
+        if ($this->provisioning_status !== ProvisioningStatus::Provisioned
+            || ! $this->lifecycle_status->isUsable()) {
             return false;
         }
 
@@ -248,6 +336,15 @@ class Voucher extends Model
     public function plainPassword(): ?string
     {
         return $this->password;
+    }
+
+    private function normalizePolicy(mixed $value): ?string
+    {
+        if (! is_string($value) || trim($value) === '') {
+            return null;
+        }
+
+        return strtolower(trim($value));
     }
 
     /** @return array<string, mixed> */

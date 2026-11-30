@@ -24,7 +24,7 @@
 - `payment_webhook_events`: Paystack webhooks
 
 ### Billing
-- `subscriptions`: user_id, router_id (the router this subscription covers; null is a legacy global subscription), type (monthly/yearly plan), status (pending/active/expired/approved/rejected), starts_at, expires_at, price/amount snapshot, currency, metadata — required for `network-admin` and `sales-agent` access to their routers. Web renewal requests redirect to a Paystack checkout; a verified payment activates the request automatically. The legacy `plan` column mirrors `type`; prices are admin-managed per type in `settings` (`subscription.price.monthly`, `subscription.price.yearly`)
+- `subscriptions`: user_id, router_id (the router this subscription covers; null is a grandfathered legacy global subscription only when `metadata.legacy_global` is true), active_router_key (unique key for at most one active subscription per user and router), type (monthly/yearly plan), status (pending/active/expired/approved/rejected), starts_at, expires_at, price/amount snapshot, currency, metadata — required for `network-admin` and `sales-agent` access to their routers. Web renewal requests redirect to a Paystack checkout; a verified payment activates the request automatically. The legacy `plan` column mirrors `type`; prices are admin-managed per type in `settings` (`subscription.price.monthly`, `subscription.price.yearly`)
 
 ### System
 - `audit_logs`: immutable audit trail
@@ -45,7 +45,7 @@
 - UserStatus: Active, Inactive
 - RouterStatus: Pending, Online, Offline, Disabled, Error, Archived
 - ProvisioningStatus: Pending, Queued, Provisioning, Provisioned, Failed, RevocationFailed, Disabling, Disabled, Removing, Removed
-- VoucherLifecycleStatus: Available, Active, Exhausted, Expired, Revoked (plus legacy Pending/Suspended)
+- VoucherLifecycleStatus: Pending (generated, not provisioned), Available (provisioned, not yet used), Active, Exhausted, Expired, Revoked (plus legacy Suspended)
 - VoucherConnectionStatus: Connected, Disconnected, Unknown (live RouterOS read; not persisted as lifecycle)
 - RouterJobStatus: Queued, Running, Succeeded, Failed, Retrying, Cancelled
 - HealthCheckStatus: Online, Offline, AuthenticationFailed, TlsError, Timeout, Error

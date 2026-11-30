@@ -31,61 +31,63 @@ class SubscriptionService
             throw new \RuntimeException('Only super administrators can activate subscriptions.');
         }
 
+        if ($router === null) {
+            throw new \RuntimeException('A router is required to activate a subscription.');
+        }
+
         $days = $type->days();
         $amount ??= $this->pricing->priceFor($type);
         $currency = strtoupper($currency ?? $this->pricing->currency());
 
-        $current = $user->activeSubscription($router);
-        $startsAt = $current?->expires_at?->isFuture() ? $current->expires_at->copy() : Carbon::now();
+        return DB::transaction(function () use ($actor, $amount, $currency, $days, $router, $type, $user): Subscription {
+            $user->newQuery()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
 
-        // Only replace subscriptions covering the same router. Activating one
-        // router must not silently expire a different router's subscription.
-        $user->subscriptions()
-            ->where('status', 'active')
-            ->when($router !== null, fn ($query) => $query->where(function ($query) use ($router): void {
-                $query->whereNull('router_id')
-                    ->orWhere('router_id', $router->getKey());
-            }))
-            ->update(['status' => 'expired']);
+            $current = $user->activeSubscription($router);
+            $startsAt = $current?->expires_at?->isFuture() ? $current->expires_at->copy() : Carbon::now();
 
-        $subscription = Subscription::create([
-            'user_id' => $user->id,
-            'router_id' => $router?->getKey(),
-            'plan' => $type->value,
-            'type' => $type,
-            'status' => 'active',
-            'starts_at' => $startsAt,
-            'expires_at' => $startsAt->copy()->addDays($days),
-            'amount' => $amount,
-            'currency' => $currency,
-            'metadata' => [
-                'activated_by' => $actor->id,
-                'router_public_id' => $router?->public_id,
-            ],
-        ]);
+            // Only replace subscriptions for the same router. Legacy global
+            // rows and other routers are deliberately left untouched.
+            $user->subscriptions()
+                ->where('status', 'active')
+                ->where('router_id', $router->getKey())
+                ->get()
+                ->each(fn (Subscription $currentSubscription): bool => $currentSubscription->update(['status' => 'expired']));
 
-        // Approve only requests covering the same router. A separate router's
-        // pending request must stay pending until it is approved on its own.
-        $user->subscriptions()
-            ->where('status', 'pending')
-            ->when($router !== null, fn ($query) => $query->where(function ($query) use ($router): void {
-                $query->whereNull('router_id')
-                    ->orWhere('router_id', $router->getKey());
-            }))
-            ->update(['status' => 'approved']);
+            $subscription = Subscription::create([
+                'user_id' => $user->id,
+                'router_id' => $router->getKey(),
+                'plan' => $type->value,
+                'type' => $type,
+                'status' => 'active',
+                'starts_at' => $startsAt,
+                'expires_at' => $startsAt->copy()->addDays($days),
+                'amount' => $amount,
+                'currency' => $currency,
+                'metadata' => [
+                    'activated_by' => $actor->id,
+                    'router_public_id' => $router->public_id,
+                ],
+            ]);
 
-        $this->audit->record('subscription.activated', $subscription, after: $subscription->toArray(), actor: $actor);
+            // Approve only requests for the same router. A separate router's
+            // pending request must stay pending until approved on its own.
+            $user->subscriptions()
+                ->where('status', 'pending')
+                ->where('router_id', $router->getKey())
+                ->get()
+                ->each(fn (Subscription $pending): bool => $pending->update(['status' => 'approved']));
 
-        $routerLabel = $router?->name;
+            $this->audit->record('subscription.activated', $subscription, after: $subscription->toArray(), actor: $actor);
 
-        SendPushNotificationJob::dispatch(
-            [$user->getKey()],
-            'Subscription active',
-            "Your {$type->label()} subscription".($routerLabel ? " for {$routerLabel}" : '')." is active until {$subscription->expires_at->toDateString()}.",
-            ['screen' => 'subscription', 'kind' => 'subscription_activated'],
-        );
+            SendPushNotificationJob::dispatch(
+                [$user->getKey()],
+                'Subscription active',
+                "Your {$type->label()} subscription for {$router->name} is active until {$subscription->expires_at->toDateString()}.",
+                ['screen' => 'subscription', 'kind' => 'subscription_activated'],
+            );
 
-        return $subscription;
+            return $subscription;
+        });
     }
 
     /**
@@ -110,16 +112,19 @@ class SubscriptionService
 
             $user = $pending->user;
             $router = $pending->router;
+
+            if ($router === null) {
+                throw new \RuntimeException('A paid subscription request must be tied to a router.');
+            }
+
             $current = $user->activeSubscription($router);
             $startsAt = $current?->expires_at?->isFuture() ? $current->expires_at->copy() : Carbon::now();
 
             $user->subscriptions()
                 ->where('status', 'active')
-                ->when($router !== null, fn ($query) => $query->where(function ($query) use ($router): void {
-                    $query->whereNull('router_id')
-                        ->orWhere('router_id', $router->getKey());
-                }))
-                ->update(['status' => 'expired']);
+                ->where('router_id', $router->getKey())
+                ->get()
+                ->each(fn (Subscription $currentSubscription): bool => $currentSubscription->update(['status' => 'expired']));
 
             $metadata = $pending->metadata ?? [];
             $metadata['activated_by_payment'] = true;
@@ -141,12 +146,10 @@ class SubscriptionService
                 'payment_reference' => $transaction?->reference,
             ]);
 
-            $routerLabel = $router?->name;
-
             SendPushNotificationJob::dispatch(
                 [$user->getKey()],
                 'Subscription active',
-                "Your {$pending->type->label()} subscription".($routerLabel ? " for {$routerLabel}" : '')." is active until {$pending->expires_at->toDateString()}.",
+                "Your {$pending->type->label()} subscription for {$router->name} is active until {$pending->expires_at->toDateString()}.",
                 ['screen' => 'subscription', 'kind' => 'subscription_activated'],
             );
 
@@ -154,7 +157,7 @@ class SubscriptionService
         });
     }
 
-    public function deactivate(User $user): int
+    public function deactivate(User $user, ?Router $router = null): int
     {
         $actor = auth()->user();
 
@@ -162,15 +165,30 @@ class SubscriptionService
             throw new \RuntimeException('Only super administrators can deactivate subscriptions.');
         }
 
-        $count = $user->subscriptions()->where('status', 'active')->update(['status' => 'expired']);
+        $query = $user->subscriptions()->where('status', 'active');
+
+        if ($router !== null) {
+            $query->where('router_id', $router->getKey());
+        }
+
+        $subscriptions = $query->get();
+        $count = $subscriptions->count();
+
+        foreach ($subscriptions as $subscription) {
+            $subscription->update(['status' => 'expired']);
+        }
 
         if ($count > 0) {
-            $this->audit->record('subscription.deactivated', $user, metadata: ['count' => $count], actor: $actor);
+            $this->audit->record('subscription.deactivated', $user, metadata: [
+                'count' => $count,
+                'router_id' => $router?->getKey(),
+                'router_public_id' => $router?->public_id,
+            ], actor: $actor);
 
             SendPushNotificationJob::dispatch(
                 [$user->getKey()],
                 'Subscription ended',
-                'Your subscription is no longer active. Request a renewal to continue.',
+                'Your subscription'.($router ? " for {$router->name}" : '').' is no longer active. Request a renewal to continue.',
                 ['screen' => 'subscription', 'kind' => 'subscription_deactivated'],
             );
         }

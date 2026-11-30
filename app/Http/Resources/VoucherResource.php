@@ -48,10 +48,13 @@ class VoucherResource extends JsonResource
             'notes' => $this->notes,
             'is_usable' => $this->isUsable(),
             'can_be_provisioned' => $this->canBeProvisioned(),
+            'can_be_printed' => $this->canBePrinted(),
             'actions' => [
                 'provision' => $user !== null && $user->can('provision', $this->resource),
                 'revoke' => $user !== null && $user->can('revoke', $this->resource),
-                'print' => $user !== null && $user->can('print', $this->resource),
+                'print' => $user !== null
+                    && $user->can('print', $this->resource)
+                    && $this->canBePrinted(),
             ],
             'connected_time' => $this->live_usage['duration'] ?? null,
             'consumption' => $this->live_usage['consumption'] ?? null,
