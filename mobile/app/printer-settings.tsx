@@ -300,7 +300,7 @@ export default function PrinterSettingsScreen() {
             {status.issue === 'expo_go' ? (
               <InfoRow
                 label="Expo Go"
-                value="Bluetooth settings and permissions cannot be opened from Expo Go. Open Android Settings → Connected devices → Pair new device manually, then install the NetVouch development build."
+                value="Bluetooth settings and permissions cannot be opened from Expo Go. Open Android Settings → Connected devices → Pair new device manually, then install the NetPilot development build."
               />
             ) : (
               <>
@@ -326,7 +326,7 @@ export default function PrinterSettingsScreen() {
             )}
             <InfoRow
               label="Pairing"
-              value="Bluetooth printing needs the NetVouch development build on a real device. Expo Go and web use PDF printing."
+              value="Bluetooth printing needs the NetPilot development build on a real device. Expo Go and web use PDF printing."
             />
           </Card>
         </Section>

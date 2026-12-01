@@ -8,6 +8,9 @@
 - Router access requires explicit assignment in `router_user` pivot (defense in depth)
 
 - Mobile API password updates require the current password, enforce the same 12-character mixed-case/number rule as the web app, clear any forced-change flag, revoke every other Sanctum token, and keep the current token signed in
+- Password-reset requests always return the same neutral confirmation, whether or not the address exists, to prevent account enumeration
+- The mobile API is rate limited to 120 requests per minute per client; login and password-reset handlers apply stricter per-account/per-IP limits
+- Finance users can only verify or refund transactions on routers assigned to them; support users can only edit or delete customers reachable through their assigned routers
 
 ## Router Security
 - **Credentials**: API passwords encrypted with Laravel `encrypted` cast, hidden from arrays/JSON, never displayed
@@ -16,6 +19,12 @@
 - **Port Restrictions**: Only ports 443, 8729 allowed by default; HTTP (80) disabled unless `ROUTER_ALLOW_HTTP=true`
 - **TLS**: Verification enforced in production; can be disabled per-router only in non-production for lab certs
 - **Router Operations**: Health probes use read-only endpoints (`/rest/system/identity`, `/rest/system/resource`, `/rest/ip/hotspot/profile`). Registration/name changes write the configured name to `/rest/system/identity`. Authorized administrators can create a bridge, add explicitly selected Ethernet ports, and configure LAN addressing, DHCP, NAT, and firewall rules. These writes require RouterOS `write` permission, which grants broader configuration access than these operations alone. Bridge and network configuration require separate impact confirmations. The network firewall permits new management connections from supplied CIDRs, accepts established traffic, drops other WAN input, and drops new non-dstnat WAN forwarding. An incorrect management CIDR or WAN selection can interrupt connectivity; verify values and review read-back warnings before applying.
+
+## Payments
+- Paystack webhooks are verified with an HMAC-SHA512 signature over the raw body; requests are rejected when the webhook secret is unset
+- A successful verification only marks a transaction paid when the gateway amount and currency match the transaction exactly; mismatches stay pending, are logged, and are flagged in transaction metadata for review
+- Payment callbacks never reveal whether an arbitrary reference exists; signed-in users outside a purchase's router scope are sent through the same neutral response
+- Revenue reporting counts only vouchers with an `active` lifecycle status, not merely provisioned vouchers
 
 ## Audit & Logging
 - All sensitive actions logged via `AuditLogger` with redaction
@@ -30,6 +39,7 @@
 - Security headers middleware adds X-Content-Type-Options, X-Frame-Options, CSP-related headers, HSTS (on HTTPS)
 - Correlation ID middleware for request tracing
 - Trusted proxies configurable
+- Host headers are validated against `APP_URL` plus any comma-separated `TRUSTED_HOSTS`; set `TRUSTED_HOSTS` when serving from LAN IPs or custom domains in production
 - **Important**: DNS rebinding is a residual risk - production must restrict outbound traffic at network/firewall level
 
 ## Best Practices

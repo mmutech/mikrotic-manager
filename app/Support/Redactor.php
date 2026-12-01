@@ -70,6 +70,10 @@ final class Redactor
     {
         $normalised = strtolower($key);
 
+        if (in_array($normalised, ['http-cookie-lifetime', 'http_cookie_lifetime', 'cookie_lifetime'], true)) {
+            return false;
+        }
+
         foreach ($this->sensitiveFragments as $fragment) {
             if (str_contains($normalised, $fragment)) {
                 return true;

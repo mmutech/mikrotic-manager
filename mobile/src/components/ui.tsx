@@ -600,9 +600,19 @@ export function StatTile({
 
   return (
     <View style={[styles.statTile, compact && styles.statTileCompact, toneStyle]}>
-      <Text style={[styles.statLabel, compact && styles.statLabelCompact]}>{label}</Text>
-      <Text style={[styles.statValue, compact && styles.statValueCompact]}>{value}</Text>
-      {caption ? <Text style={[styles.statCaption, compact && styles.statCaptionCompact]}>{caption}</Text> : null}
+      <Text numberOfLines={1} style={[styles.statLabel, compact && styles.statLabelCompact]}>{label}</Text>
+      <Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.7}
+        style={[styles.statValue, compact && styles.statValueCompact]}>
+        {value}
+      </Text>
+      {caption ? (
+        <Text numberOfLines={1} style={[styles.statCaption, compact && styles.statCaptionCompact]}>
+          {caption}
+        </Text>
+      ) : null}
     </View>
   );
 }
@@ -799,17 +809,20 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   pageTitle: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '800',
     color: theme.colors.text,
+    letterSpacing: -0.2,
   },
   pageSubtitle: {
-    marginTop: 0.5,
-    fontSize: 11,
+    marginTop: 1,
+    fontSize: 12,
     color: theme.colors.muted,
   },
   section: {
     marginTop: theme.spacing.lg,
+    position: 'relative',
+    zIndex: 0,
   },
   sectionHeader: {
     flexDirection: 'row',
@@ -817,20 +830,26 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: theme.spacing.xs,
-    marginBottom: theme.spacing.sm,
+    marginBottom: 10,
   },
   sectionTitle: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '700',
     color: theme.colors.text,
+    letterSpacing: -0.2,
   },
   card: {
     backgroundColor: theme.colors.surface,
-    borderRadius: theme.radius.md,
+    borderRadius: theme.radius.lg,
     padding: theme.spacing.md,
     borderWidth: 1,
-    borderColor: theme.colors.border,
+    borderColor: '#E8EDF5',
     marginBottom: theme.spacing.sm,
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.03,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 1,
   },
   button: {
     minHeight: 44,
@@ -939,9 +958,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     gap: theme.spacing.md,
-    paddingVertical: 9,
+    paddingVertical: 10,
     borderBottomWidth: 1,
-    borderBottomColor: theme.colors.border,
+    borderBottomColor: '#EDF2F7',
   },
   infoLabel: { fontSize: 13, color: theme.colors.muted, flex: 1 },
   infoValue: { flex: 1, alignItems: 'flex-end' },
@@ -959,20 +978,26 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   statTileCompact: {
+    width: '100%',
     minWidth: 0,
-    flexBasis: 140,
-    padding: theme.spacing.sm,
+    flexBasis: 'auto',
+    flexGrow: 0,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
     marginRight: 0,
   },
   statLabelCompact: {
     fontSize: 11,
+    lineHeight: 14,
   },
   statValueCompact: {
-    fontSize: 18,
-    marginTop: 3,
+    fontSize: 16,
+    lineHeight: 20,
+    marginTop: 2,
   },
   statCaptionCompact: {
     fontSize: 10,
+    lineHeight: 13,
     marginTop: 2,
   },
   statPrimary: { backgroundColor: theme.colors.primarySoft, borderColor: theme.colors.border },

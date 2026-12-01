@@ -13,7 +13,7 @@ return [
     |
     */
 
-    'name' => env('APP_NAME', 'NetVouch'),
+    'name' => env('APP_NAME', 'NetPilot'),
 
     /*
     |--------------------------------------------------------------------------
@@ -53,6 +53,22 @@ return [
     */
 
     'url' => env('APP_URL', 'http://localhost'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Trusted Hosts
+    |--------------------------------------------------------------------------
+    |
+    | Extra Host-header patterns (comma-separated) allowed in addition to the
+    | host in APP_URL. This is read at request time so it survives
+    | "php artisan config:cache" in production.
+    |
+    */
+
+    'trusted_hosts' => array_values(array_filter(array_map(
+        'trim',
+        explode(',', (string) env('TRUSTED_HOSTS', '')),
+    ))),
 
     /*
     |--------------------------------------------------------------------------

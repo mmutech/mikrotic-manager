@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\PaystackController;
+use App\Http\Controllers\Portal\PortalController;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
 
@@ -19,6 +20,14 @@ Route::redirect('/', '/dashboard')->name('home');
 
 Route::get('/paystack/callback', [PaystackController::class, 'callback'])->name('paystack.callback');
 Route::post('/webhooks/paystack', [PaystackController::class, 'webhook'])->name('webhooks.paystack');
+
+Route::middleware('throttle:30,1')->group(function (): void {
+    Route::get('/portal/{router:public_id}', [PortalController::class, 'show'])->name('portal.show');
+    Route::post('/portal/{router:public_id}/checkout', [PortalController::class, 'checkout'])->name('portal.checkout');
+    Route::get('/portal/purchases/{purchase:public_id}/callback', [PortalController::class, 'callback'])->name('portal.purchases.callback');
+    Route::get('/portal/purchases/{purchase:public_id}', [PortalController::class, 'purchase'])->name('portal.purchases.show');
+    Route::get('/portal/purchases/{purchase:public_id}/status', [PortalController::class, 'status'])->name('portal.purchases.status');
+});
 
 Route::middleware('guest')->group(function (): void {
     Route::livewire('/login', 'pages::auth.login')->name('login');

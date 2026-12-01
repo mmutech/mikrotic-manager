@@ -103,6 +103,16 @@ interface RouterGateway
     public function hotspotProfiles(Router $router, string $correlationId): array;
 
     /**
+     * Configure a HotSpot server profile's captive portal settings and verify them.
+     *
+     * @param  array<string, mixed>  $configuration
+     * @return array<string, array{status: string, message: string}>
+     *
+     * @throws RouterProbeException
+     */
+    public function configureHotspotServerProfile(Router $router, array $configuration, string $correlationId): array;
+
+    /**
      * Read RouterOS Hotspot servers, including whether MMUTech manages them.
      *
      * @return array<int, array{id: ?string, name: string, interface: ?string, address_pool: ?string, profile: ?string, disabled: bool, managed: bool}>

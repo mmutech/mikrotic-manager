@@ -55,7 +55,7 @@ export function configurePushNotifications(): void {
 
   if (Platform.OS === 'android') {
     void Notifications.setNotificationChannelAsync('default', {
-      name: 'NetVouch alerts',
+      name: 'NetPilot alerts',
       importance: Notifications.AndroidImportance.HIGH,
       vibrationPattern: [0, 250, 250, 250],
       lightColor: '#2563EB',
@@ -225,7 +225,7 @@ export async function registerForPushNotifications(
     await api.notifications.register({
       token,
       platform: Platform.OS,
-      device_name: `NetVouch ${Platform.OS}`,
+      device_name: `NetPilot ${Platform.OS}`,
     });
 
     currentToken = token;

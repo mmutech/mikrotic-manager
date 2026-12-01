@@ -68,8 +68,8 @@ export default function LoginScreen() {
             <Router size={24} color={theme.colors.primary} />
           </View>
           <View style={styles.brandText}>
-            <Text style={styles.brandName}>NetVouch</Text>
-            <Text style={styles.brandTagline}>Smart Network. Seamless Access.</Text>
+            <Text style={styles.brandName}>NetPilot</Text>
+            <Text style={styles.brandTagline}>Intelligent network management</Text>
           </View>
         </View>
 
@@ -147,7 +147,7 @@ export default function LoginScreen() {
           <Text style={styles.assuranceText}>Role-based access · Subscription-aware workspace</Text>
         </View>
 
-        <Text style={styles.version}>NetVouch Mobile · v1.0.0</Text>
+        <Text style={styles.version}>NetPilot Mobile · v1.0.0</Text>
       </View>
       </Screen>
     </>

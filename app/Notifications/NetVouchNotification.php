@@ -9,7 +9,7 @@ use Illuminate\Notifications\Notification;
  * In-app counterpart to a push alert. Stored in Laravel's database notifications
  * table so the mobile notification screen has a durable, readable history.
  */
-class NetVouchNotification extends Notification
+class NetPilotNotification extends Notification
 {
     use Queueable;
 

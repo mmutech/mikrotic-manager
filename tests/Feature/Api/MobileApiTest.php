@@ -15,7 +15,7 @@ use App\Models\Subscription;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Models\Voucher;
-use App\Notifications\NetVouchNotification;
+use App\Notifications\NetPilotNotification;
 use App\Services\PushNotificationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as ClientRequest;
@@ -1204,11 +1204,11 @@ class MobileApiTest extends TestCase
         $other = User::factory()->create();
         $this->grantSubscription($other);
 
-        $user->notify(new NetVouchNotification('First alert', 'First body', 'subscription_activated', [
+        $user->notify(new NetPilotNotification('First alert', 'First body', 'subscription_activated', [
             'screen' => 'subscription',
         ]));
-        $user->notify(new NetVouchNotification('Second alert', 'Second body', 'voucher_provisioned'));
-        $other->notify(new NetVouchNotification('Private alert', 'Other body'));
+        $user->notify(new NetPilotNotification('Second alert', 'Second body', 'voucher_provisioned'));
+        $other->notify(new NetPilotNotification('Private alert', 'Other body'));
 
         $token = $user->createToken('phpunit', ['*'])->plainTextToken;
 

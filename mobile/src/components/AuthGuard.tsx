@@ -38,8 +38,8 @@ export function AuthGuard({ children }: { children: ReactNode }) {
         <View style={styles.logoMark}>
           <Wifi size={38} color={theme.colors.white} />
         </View>
-        <Text style={styles.brand}>NetVouch</Text>
-        <Text style={styles.tagline}>Smart Network. Seamless Access.</Text>
+        <Text style={styles.brand}>NetPilot</Text>
+        <Text style={styles.tagline}>Intelligent network management</Text>
 
         <View style={styles.loadingRow}>
           <ActivityIndicator color={theme.colors.primary} size="small" />

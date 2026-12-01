@@ -45,10 +45,26 @@ class PaystackController extends Controller
         }
 
         if ($transaction && $transaction->purchase) {
+            $purchase = $transaction->purchase;
+
+            if (($purchase->metadata['source'] ?? null) === 'portal') {
+                return redirect()->to(\Illuminate\Support\Facades\URL::temporarySignedRoute('portal.purchases.show', now()->addHours(2), [
+                    'purchase' => $purchase->public_id,
+                ]));
+            }
+
+            // A signed-in user who cannot view this purchase must not learn
+            // whether the reference is real. Send them through the same
+            // neutral path as an unknown reference.
+            if (Auth::check() && Auth::user()->cannot('view', $purchase)) {
+                return redirect()->route('dashboard')->with('status', 'Payment processed.');
+            }
+
             return redirect()
-                ->route('purchases.show', $transaction->purchase)
+                ->route('purchases.show', $purchase)
                 ->with('status', $verified ? 'Payment verified.' : 'Payment could not be verified yet.');
         }
+
         return redirect()->route('transactions.index')->with('status', 'Payment processed.');
     }
 

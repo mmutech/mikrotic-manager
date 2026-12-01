@@ -1,7 +1,7 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Printer } from 'lucide-react-native';
-import { View } from 'react-native';
 import { useEffect, useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { api } from '@/src/api/endpoints';
 import {
@@ -15,12 +15,14 @@ import {
   PageHeader,
   Screen,
   Section,
+  StatTile,
   TextField,
 } from '@/src/components/ui';
 import { useAction } from '@/src/hooks/useAction';
 import { useResource } from '@/src/hooks/useResource';
 import { connectionLabel, formatBytes, formatDate, formatDuration, statusTone } from '@/src/format';
 import { printVouchers } from '@/src/print/vouchers';
+import { theme } from '@/src/theme';
 
 export default function VoucherDetailScreen() {
   const router = useRouter();
@@ -85,8 +87,9 @@ export default function VoucherDetailScreen() {
         />
       }>
       {notice ? (
-        <Card>
-          <InfoRow label="Result" value={notice} />
+        <Card style={styles.noticeCard}>
+          <Text style={styles.noticeLabel}>Result</Text>
+          <Text style={styles.noticeText}>{notice}</Text>
         </Card>
       ) : null}
 
@@ -95,31 +98,40 @@ export default function VoucherDetailScreen() {
 
       {voucher ? (
         <>
-          <Card>
-            <View style={{ flexDirection: 'row', gap: 8 }}>
+          <Card style={styles.heroCard}>
+            <View style={styles.badgeRow}>
               <Badge label={voucher.lifecycle_label ?? voucher.lifecycle_status ?? 'unknown'} tone={statusTone(voucher.lifecycle_status)} />
               <Badge label={connectionText} tone={statusTone(connectionStatus)} />
               <Badge label={voucher.provisioning_label ?? voucher.provisioning_status ?? 'unknown'} tone={statusTone(voucher.provisioning_status)} />
             </View>
-            <View style={{ height: 12 }} />
-            <InfoRow label="Password" value={voucher.password ?? 'Not shown (view generated credentials)'} />
-            <InfoRow label="Router" value={voucher.router_name ?? String(voucher.router_id)} />
-            <InfoRow label="Plan" value={voucher.plan_name ?? '—'} />
-            <InfoRow label="Profile" value={voucher.hotspot_profile ?? '—'} />
-            <InfoRow label="Quota" value={voucher.quota_label ?? formatBytes(voucher.data_allowance_bytes)} />
-            <InfoRow label="Used" value={formatBytes(voucher.used_bytes)} />
-            <InfoRow label="Remaining" value={formatBytes(voucher.remaining_bytes)} />
-            <InfoRow label="Time allowance" value={formatDuration(voucher.time_allowance_seconds)} />
-            <InfoRow label="Time used" value={formatDuration(voucher.time_used_seconds)} />
-            <InfoRow label="Activated" value={formatDate(voucher.activated_at)} />
-            <InfoRow label="Expires" value={formatDate(voucher.expires_at)} />
-            <InfoRow label="Provisioned" value={formatDate(voucher.provisioned_at)} />
-            <InfoRow label="Revoked" value={formatDate(voucher.revoked_at)} />
+            <Text style={styles.heroUsername}>{voucher.username}</Text>
+            <Text style={styles.heroMeta}>{voucher.router_name ?? String(voucher.router_id)} · {voucher.plan_name ?? 'No plan'}</Text>
+            <View style={styles.metricRow}>
+              <View style={styles.metricCell}><StatTile label="Used" value={formatBytes(voucher.used_bytes)} compact /></View>
+              <View style={styles.metricCell}><StatTile label="Remaining" value={formatBytes(voucher.remaining_bytes)} compact tone="success" /></View>
+            </View>
+            <View style={[styles.metricRow, styles.metricRowSecond]}>
+              <View style={styles.metricCell}><StatTile label="Time used" value={formatDuration(voucher.time_used_seconds)} compact /></View>
+              <View style={styles.metricCell}><StatTile label="Connected" value={voucher.connected_time ?? voucher.live_usage?.connected_time ?? '—'} compact tone="warning" /></View>
+            </View>
           </Card>
+
+          <Section title="Voucher details">
+            <Card>
+              <InfoRow label="Password" value={voucher.password ?? 'Not shown'} />
+              <InfoRow label="Profile" value={voucher.hotspot_profile ?? '—'} />
+              <InfoRow label="Quota" value={voucher.quota_label ?? formatBytes(voucher.data_allowance_bytes)} />
+              <InfoRow label="Time allowance" value={formatDuration(voucher.time_allowance_seconds)} />
+              <InfoRow label="Activated" value={formatDate(voucher.activated_at)} />
+              <InfoRow label="Expires" value={formatDate(voucher.expires_at)} />
+              <InfoRow label="Provisioned" value={formatDate(voucher.provisioned_at)} />
+              <InfoRow label="Revoked" value={formatDate(voucher.revoked_at)} />
+            </Card>
+          </Section>
 
           <Section title="Live RouterOS usage">
             <Card>
-              <InfoRow label="Connection status" value={connectionText} />
+              <InfoRow label="Connection" value={connectionText} />
               <InfoRow label="Connected time" value={voucher.connected_time ?? voucher.live_usage?.connected_time ?? '—'} />
               <InfoRow label="Consumption" value={voucher.consumption ?? voucher.live_usage?.consumption ?? '—'} />
             </Card>
@@ -127,8 +139,8 @@ export default function VoucherDetailScreen() {
 
           {voucher.provisioning_error ? (
             <Section title="Provisioning error">
-              <Card>
-                <ErrorState message={voucher.provisioning_error} />
+              <Card style={styles.errorCard}>
+                <Text style={styles.errorText}>{voucher.provisioning_error}</Text>
               </Card>
             </Section>
           ) : null}
@@ -148,7 +160,7 @@ export default function VoucherDetailScreen() {
           </Section>
 
           <Section title="Actions">
-            <Card>
+            <Card style={styles.actionsCard}>
               <Button
                 label="Provision voucher"
                 loading={provision.pending}
@@ -158,7 +170,6 @@ export default function VoucherDetailScreen() {
                   setNotice(result ? 'Provisioning queued.' : 'The voucher could not be queued for provisioning.');
                 }}
               />
-              <View style={{ height: 10 }} />
               <Button
                 label="Revoke voucher"
                 variant="danger"
@@ -167,18 +178,15 @@ export default function VoucherDetailScreen() {
                 onPress={() => setConfirmRevokeOpen(true)}
               />
               {voucher.actions?.print !== false && voucher.can_be_printed !== false ? (
-                <>
-                  <View style={{ height: 10 }} />
-                  <Button
-                    label="Print voucher"
-                    variant="secondary"
-                    loading={print.pending}
-                    onPress={async () => {
-                      const result = await print.run();
-                      setNotice(result?.note ?? 'The voucher could not be printed.');
-                    }}
-                  />
-                </>
+                <Button
+                  label="Print voucher"
+                  variant="secondary"
+                  loading={print.pending}
+                  onPress={async () => {
+                    const result = await print.run();
+                    setNotice(result?.note ?? 'The voucher could not be printed.');
+                  }}
+                />
               ) : null}
             </Card>
           </Section>
@@ -198,3 +206,19 @@ export default function VoucherDetailScreen() {
     </Screen>
   );
 }
+
+const styles = StyleSheet.create({
+  noticeCard: { backgroundColor: theme.colors.primarySoft, borderColor: '#BFDBFE' },
+  noticeLabel: { fontSize: 11, fontWeight: '700', color: theme.colors.primary, textTransform: 'uppercase', letterSpacing: 0.5 },
+  noticeText: { marginTop: 4, fontSize: 14, color: theme.colors.text, fontWeight: '600' },
+  heroCard: { padding: theme.spacing.lg },
+  badgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: theme.spacing.sm },
+  heroUsername: { fontSize: 24, fontWeight: '800', color: theme.colors.text, letterSpacing: -0.3 },
+  heroMeta: { marginTop: 2, fontSize: 13, color: theme.colors.muted, marginBottom: theme.spacing.md },
+  metricRow: { flexDirection: 'row', gap: theme.spacing.xs },
+  metricRowSecond: { marginTop: theme.spacing.xs },
+  metricCell: { flex: 1, minWidth: 0 },
+  errorCard: { backgroundColor: theme.colors.dangerSoft, borderColor: '#FECACA' },
+  errorText: { fontSize: 13, color: theme.colors.danger, lineHeight: 19 },
+  actionsCard: { gap: 10 },
+});

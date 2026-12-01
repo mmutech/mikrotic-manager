@@ -5,6 +5,7 @@ use App\Enums\RouterJobStatus;
 use App\Exceptions\RouterProbeException;
 use App\Jobs\ConfigureRouterBridgeJob;
 use App\Jobs\ConfigureRouterHotspotJob;
+use App\Jobs\ConfigureRouterHotspotServerProfileJob;
 use App\Jobs\ConfigureRouterNetworkJob;
 use App\Jobs\CreateRouterHotspotUserProfileJob;
 use App\Jobs\EnableRouterHotspotCookieLoginJob;
@@ -24,6 +25,7 @@ use App\Services\RouterRegistryService;
 use App\Support\CorrelationContext;
 use App\Support\HotspotRateLimit;
 use App\Support\HotspotServerConfiguration;
+use App\Support\HotspotServerProfileConfiguration;
 use App\Support\RouterIdentity;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -127,6 +129,22 @@ new #[Layout('layouts::app')] #[Title('Router')] class extends Component
     /** @var array<int, string> */
     #[Locked]
     public array $hotspotServerCommands = [];
+
+    public string $hotspotPortalProfile = '';
+
+    public string $hotspotPortalDnsName = '';
+
+    /** @var array<int, string> */
+    public array $hotspotPortalLoginBy = ['http-chap', 'cookie'];
+
+    public string $hotspotPortalCookieLifetime = HotspotServerProfileConfiguration::DEFAULT_COOKIE_LIFETIME;
+
+    /** @var array<int, array{name: string, dns_name: ?string, login_by: array<int, string>, http_cookie_lifetime: ?string}> */
+    public array $hotspotPortalProfiles = [];
+
+    /** @var array<int, string> */
+    #[Locked]
+    public array $hotspotPortalCommands = [];
 
     #[Locked]
     public string $confirmationDialog = '';
@@ -790,12 +808,11 @@ new #[Layout('layouts::app')] #[Title('Router')] class extends Component
         $this->syncIdentityDerivedHotspotSettings();
 
         try {
+            $profiles = $gateway->hotspotProfiles($this->router, $correlation->id());
             $this->hotspotServerInterfaces = $gateway->routerInterfaces($this->router, $correlation->id());
             $this->hotspotServerPools = $gateway->ipPools($this->router, $correlation->id());
-            $this->hotspotServerProfiles = array_values(array_filter(array_map(
-                fn (array $profile): string => is_string($profile['name'] ?? null) ? $profile['name'] : '',
-                $gateway->hotspotProfiles($this->router, $correlation->id()),
-            )));
+            $this->hotspotPortalProfiles = $this->normalizeHotspotPortalProfiles($profiles);
+            $this->hotspotServerProfiles = array_column($this->hotspotPortalProfiles, 'name');
             $this->hotspotServers = $gateway->hotspotServers($this->router, $correlation->id());
             $this->hotspotServerDiscovered = true;
         } catch (RouterProbeException $exception) {
@@ -803,6 +820,7 @@ new #[Layout('layouts::app')] #[Title('Router')] class extends Component
             $this->hotspotServerPools = [];
             $this->hotspotServerProfiles = [];
             $this->hotspotServers = [];
+            $this->hotspotPortalProfiles = [];
             $this->hotspotServerDiscovered = false;
             $this->addError('hotspotServerDiscovery', $exception->getMessage());
 
@@ -819,6 +837,8 @@ new #[Layout('layouts::app')] #[Title('Router')] class extends Component
         if ($this->hotspotServerProfile === '' || ! in_array($this->hotspotServerProfile, $this->hotspotServerProfiles, true)) {
             $this->hotspotServerProfile = $this->hotspotServerProfiles[0] ?? '';
         }
+
+        $this->syncHotspotPortalProfileSelection();
     }
 
     public function openHotspotServerConfirmation(): void
@@ -925,6 +945,118 @@ new #[Layout('layouts::app')] #[Title('Router')] class extends Component
 
         $this->hotspotServerCommands = HotspotServerConfiguration::terminalCommands(
             $this->hotspotServerConfigurationFromValidated($validated),
+        );
+    }
+
+    public function updatedHotspotPortalProfile(): void
+    {
+        $this->syncHotspotPortalProfileSelection();
+    }
+
+    public function openHotspotPortalProfileConfirmation(): void
+    {
+        $this->authorize('update', $this->router);
+        $this->resetErrorBag('hotspotPortalConfiguration');
+
+        if (! $this->hotspotServerDiscovered) {
+            $this->addError('hotspotPortalConfiguration', 'Discover the router HotSpot settings before configuring the captive portal profile.');
+
+            return;
+        }
+
+        $this->validate(
+            $this->hotspotPortalProfileConfigurationRules(),
+            $this->hotspotPortalProfileConfigurationMessages(),
+        );
+
+        $this->confirmationDialog = 'hotspot_portal_profile';
+    }
+
+    public function configureHotspotPortalProfile(
+        RouterJobService $jobs,
+        AuditLogger $audit,
+    ): void {
+        $this->authorize('update', $this->router);
+        $this->resetErrorBag('hotspotPortalConfiguration');
+
+        if (! $this->hotspotServerDiscovered) {
+            $this->addError('hotspotPortalConfiguration', 'Discover the router HotSpot settings before configuring the captive portal profile.');
+
+            return;
+        }
+
+        $validated = $this->validate(
+            $this->hotspotPortalProfileConfigurationRules(),
+            $this->hotspotPortalProfileConfigurationMessages(),
+        );
+
+        if ($this->router->jobs()->whereIn('status', [
+            RouterJobStatus::Queued->value,
+            RouterJobStatus::Running->value,
+            RouterJobStatus::Retrying->value,
+        ])->exists()) {
+            $this->addError('hotspotPortalConfiguration', 'Wait for the current router operation to finish before configuring the captive portal profile.');
+
+            return;
+        }
+
+        $configuration = HotspotServerProfileConfiguration::normalize(
+            $this->hotspotPortalProfileConfigurationFromValidated($validated),
+        );
+        $configurationHash = substr(hash('sha256', json_encode($configuration, JSON_THROW_ON_ERROR)), 0, 32);
+        $job = $jobs->create(
+            router: $this->router,
+            type: 'configure_hotspot_server_profile',
+            actor: auth()->user(),
+            payload: $configuration,
+            idempotencyKey: 'router-hotspot-server-profile:'.$this->router->getKey().':'.$configurationHash,
+        );
+
+        $audit->record(
+            'router.hotspot_server_profile_configuration_queued',
+            $this->router,
+            metadata: [
+                'job_uuid' => $job->uuid,
+                'profile_name' => $configuration['name'],
+                'dns_name' => $configuration['dns_name'],
+                'login_by' => $configuration['login_by'],
+            ],
+            actor: auth()->user(),
+        );
+
+        ConfigureRouterHotspotServerProfileJob::dispatch(
+            routerId: $this->router->getKey(),
+            routerJobId: $job->getKey(),
+            correlationId: $job->correlation_id,
+        )->afterCommit();
+
+        $this->hotspotPortalCommands = [];
+        $this->closeConfirmationDialog();
+        $this->dispatchAlert(
+            'Captive portal profile queued',
+            'RouterOS HotSpot server profile configuration has been queued. Check Router jobs and the verification report.',
+        );
+    }
+
+    public function generateHotspotPortalCommands(): void
+    {
+        $this->authorize('update', $this->router);
+        $this->resetErrorBag('hotspotPortalCommands');
+        $this->hotspotPortalCommands = [];
+
+        if (! $this->hotspotServerDiscovered) {
+            $this->addError('hotspotPortalCommands', 'Discover the router HotSpot settings before generating terminal commands.');
+
+            return;
+        }
+
+        $validated = $this->validate(
+            $this->hotspotPortalProfileConfigurationRules(),
+            $this->hotspotPortalProfileConfigurationMessages(),
+        );
+
+        $this->hotspotPortalCommands = HotspotServerProfileConfiguration::terminalCommands(
+            $this->hotspotPortalProfileConfigurationFromValidated($validated),
         );
     }
 
@@ -1273,7 +1405,7 @@ new #[Layout('layouts::app')] #[Title('Router')] class extends Component
         $this->closeConfirmationDialog();
         $this->dispatchAlert(
             'Managed reset queued',
-            'NetVouch-managed router configuration will be removed and read back for verification.',
+            'NetPilot-managed router configuration will be removed and read back for verification.',
         );
     }
 
@@ -1682,6 +1814,113 @@ new #[Layout('layouts::app')] #[Title('Router')] class extends Component
     }
 
     /**
+     * @return array<string, array<int, mixed>>
+     */
+    private function hotspotPortalProfileConfigurationRules(): array
+    {
+        return [
+            'hotspotPortalProfile' => ['required', 'string', Rule::in($this->hotspotServerProfiles)],
+            'hotspotPortalDnsName' => ['nullable', 'string', 'max:253', 'regex:/\A[a-zA-Z0-9](?:[a-zA-Z0-9.-]{0,251}[a-zA-Z0-9])?\z/D'],
+            'hotspotPortalLoginBy' => ['required', 'array', 'min:1'],
+            'hotspotPortalLoginBy.*' => ['string', Rule::in(HotspotServerProfileConfiguration::ALLOWED_LOGIN_METHODS)],
+            'hotspotPortalCookieLifetime' => ['nullable', 'string', 'max:64'],
+        ];
+    }
+
+    /** @return array<string, string> */
+    private function hotspotPortalProfileConfigurationMessages(): array
+    {
+        return [
+            'hotspotPortalProfile.in' => 'Select a HotSpot server profile discovered on this router.',
+            'hotspotPortalDnsName.regex' => 'Enter a valid DNS hostname, such as portal.example.net.',
+            'hotspotPortalLoginBy.required' => 'Select at least one login method.',
+            'hotspotPortalLoginBy.min' => 'Select at least one login method.',
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     * @return array<string, mixed>
+     */
+    private function hotspotPortalProfileConfigurationFromValidated(array $validated): array
+    {
+        return [
+            'name' => $validated['hotspotPortalProfile'],
+            'dns_name' => $validated['hotspotPortalDnsName'] ?? null,
+            'login_by' => $validated['hotspotPortalLoginBy'],
+            'http_cookie_lifetime' => $validated['hotspotPortalCookieLifetime'] ?? null,
+        ];
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $profiles
+     * @return array<int, array{name: string, dns_name: ?string, login_by: array<int, string>, http_cookie_lifetime: ?string}>
+     */
+    private function normalizeHotspotPortalProfiles(array $profiles): array
+    {
+        $normalized = [];
+
+        foreach ($profiles as $profile) {
+            $name = $this->stringOrNull($profile['name'] ?? null);
+            if ($name === null) {
+                continue;
+            }
+
+            $loginBy = $profile['login-by'] ?? [];
+            if (is_string($loginBy)) {
+                $loginBy = array_map('trim', explode(',', $loginBy));
+            }
+            $loginBy = is_array($loginBy)
+                ? array_values(array_filter($loginBy, fn ($method): bool => is_string($method) && $method !== ''))
+                : [];
+
+            $normalized[] = [
+                'name' => $name,
+                'dns_name' => $this->stringOrNull($profile['dns-name'] ?? null),
+                'login_by' => $loginBy,
+                'http_cookie_lifetime' => $this->stringOrNull($profile['http-cookie-lifetime'] ?? null),
+            ];
+        }
+
+        usort($normalized, fn (array $left, array $right): int => strnatcasecmp($left['name'], $right['name']));
+
+        return $normalized;
+    }
+
+    private function syncHotspotPortalProfileSelection(): void
+    {
+        $profileNames = array_column($this->hotspotPortalProfiles, 'name');
+        if ($profileNames === []) {
+            $this->hotspotPortalProfile = '';
+            $this->hotspotPortalDnsName = '';
+            $this->hotspotPortalLoginBy = ['http-chap', 'cookie'];
+            $this->hotspotPortalCookieLifetime = HotspotServerProfileConfiguration::DEFAULT_COOKIE_LIFETIME;
+
+            return;
+        }
+
+        if ($this->hotspotPortalProfile === '' || ! in_array($this->hotspotPortalProfile, $profileNames, true)) {
+            $this->hotspotPortalProfile = in_array($this->hotspotServerProfile, $profileNames, true)
+                ? $this->hotspotServerProfile
+                : $profileNames[0];
+        }
+
+        $selected = collect($this->hotspotPortalProfiles)->firstWhere('name', $this->hotspotPortalProfile);
+        if (! is_array($selected)) {
+            return;
+        }
+
+        $this->hotspotPortalDnsName = $selected['dns_name'] ?? '';
+        $this->hotspotPortalLoginBy = $selected['login_by'] === [] ? ['http-chap', 'cookie'] : $selected['login_by'];
+        $this->hotspotPortalCookieLifetime = $selected['http_cookie_lifetime'] ?? HotspotServerProfileConfiguration::DEFAULT_COOKIE_LIFETIME;
+    }
+
+    private function stringOrNull(mixed $value): ?string
+    {
+        return is_string($value) && trim($value) !== '' ? trim($value) : null;
+    }
+
+    /**
      * @return array<string, array<int, string>>
      */
     private function networkConfigurationRules(): array
@@ -2023,8 +2262,18 @@ new #[Layout('layouts::app')] #[Title('Router')] class extends Component
         $latestHotspotReportJob = $hotspotJobs->first(
             fn ($job): bool => is_array($job->payload['verification'] ?? null)
         );
+        $hotspotPortalJobs = $router->jobs()
+            ->where('type', 'configure_hotspot_server_profile')
+            ->latest('created_at')
+            ->limit(5)
+            ->get();
+        $latestHotspotPortalJob = $hotspotPortalJobs->first();
+        $latestHotspotPortalReportJob = $hotspotPortalJobs->first(
+            fn ($job): bool => is_array($job->payload['verification'] ?? null)
+        );
         $showNetworkFailureAlert = $this->shouldShowJobFailureAlert('network', $latestNetworkJob);
         $showHotspotFailureAlert = $this->shouldShowJobFailureAlert('hotspot', $latestHotspotJob);
+        $showHotspotPortalFailureAlert = $this->shouldShowJobFailureAlert('hotspot_portal', $latestHotspotPortalJob);
         $staff = $user->can('grantAccess', $router)
             ? User::query()
                 ->where('status', 'active')
@@ -2049,7 +2298,10 @@ new #[Layout('layouts::app')] #[Title('Router')] class extends Component
             'canVerifyNetwork' => is_array($latestNetworkConfigurationJob?->payload['configuration'] ?? null),
             'latestHotspotJob' => $latestHotspotJob,
             'latestHotspotReportJob' => $latestHotspotReportJob,
+            'latestHotspotPortalJob' => $latestHotspotPortalJob,
+            'latestHotspotPortalReportJob' => $latestHotspotPortalReportJob,
             'showHotspotFailureAlert' => $showHotspotFailureAlert,
+            'showHotspotPortalFailureAlert' => $showHotspotPortalFailureAlert,
             'availableBridgeNames' => collect($this->lanInterfaces)->pluck('bridge')->filter()->unique()->values(),
             'healthChecks' => $router->healthChecks()->latest('checked_at')->limit(8)->get(),
             'jobs' => $router->jobs()->latest('created_at')->limit(8)->get(),

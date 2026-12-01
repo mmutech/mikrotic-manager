@@ -30,18 +30,14 @@ new #[Layout('layouts::auth')] #[Title('Forgot password')] class extends Compone
 
         RateLimiter::hit($key, 300);
 
-        $status = Password::sendResetLink(['email' => $this->email]);
+        Password::sendResetLink(['email' => $this->email]);
 
         /*
-         * Only a throttled broker is reported back. Unknown addresses produce
-         * the same neutral confirmation to avoid account enumeration.
+         * Always show the same neutral confirmation. The broker returns a
+         * different status for unknown addresses and recently throttled
+         * accounts, so surfacing it would let an attacker enumerate users.
+         * The component-level limiter above still slows repeated probes.
          */
-        if ($status === Password::RESET_THROTTLED) {
-            throw ValidationException::withMessages([
-                'email' => 'A reset link was requested recently. Check your inbox or try again shortly.',
-            ]);
-        }
-
         $this->sent = true;
     }
 

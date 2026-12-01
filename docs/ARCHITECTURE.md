@@ -1,7 +1,7 @@
-# NetVouch Documentation
+# NetPilot Documentation
 
 ## Overview
-NetVouch is a production-ready Laravel 12/13 + Livewire 4 + Tailwind CSS v4 system for managing MikroTik RouterOS 7 routers and data-bundle operations. It provides secure router registration, read-only health monitoring, explicit RouterOS identity synchronization, voucher/purchase scaffolding, RBAC, auditing, and Paystack integration hooks.
+NetPilot is a production-ready Laravel 12/13 + Livewire 4 + Tailwind CSS v4 system for managing MikroTik RouterOS 7 routers and data-bundle operations. It provides secure router registration, read-only health monitoring, explicit RouterOS identity synchronization, voucher/purchase scaffolding, RBAC, auditing, and Paystack integration hooks.
 
 ## Architecture
 - **Backend**: Laravel (PHP 8.5), Eloquent models, policies, jobs, services

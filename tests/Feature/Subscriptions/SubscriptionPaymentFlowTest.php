@@ -77,6 +77,8 @@ class SubscriptionPaymentFlowTest extends TestCase
                     'status' => 'success',
                     'reference' => $transaction->reference,
                     'channel' => 'card',
+                    'amount' => (int) round((float) $transaction->amount * 100),
+                    'currency' => $transaction->currency,
                 ],
             ]),
         ]);
@@ -131,6 +133,8 @@ class SubscriptionPaymentFlowTest extends TestCase
                     'status' => 'success',
                     'reference' => $transaction->reference,
                     'channel' => 'card',
+                    'amount' => (int) round((float) $transaction->amount * 100),
+                    'currency' => $transaction->currency,
                 ],
             ]),
         ]);

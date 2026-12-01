@@ -264,57 +264,54 @@ export default function VouchersScreen() {
             ) : null}
 
             {stats.data ? (
-              <Section title="Voucher stats · All time">
-                <Card>
+              <Section title="Overview">
+                <Card style={styles.summaryCard}>
                   <View style={styles.statsRow}>
-                    <View style={styles.statCell}>
-                      <StatTile label="Total" value={stats.data.total} compact />
-                    </View>
-                    <View style={styles.statCell}>
-                      <StatTile label="Active" value={stats.data.active} tone="success" compact />
-                    </View>
-                    <View style={styles.statCell}>
-                      <StatTile label="Available" value={stats.data.available ?? stats.data.pending} tone="warning" compact />
-                    </View>
+                    <View style={styles.statCell}><StatTile label="Total" value={stats.data.total} compact /></View>
+                    <View style={styles.statCell}><StatTile label="Active" value={stats.data.active} tone="success" compact /></View>
+                    <View style={styles.statCell}><StatTile label="Available" value={stats.data.available ?? stats.data.pending} tone="warning" compact /></View>
                   </View>
                   <View style={[styles.statsRow, styles.statsRowSecond]}>
-                    <View style={styles.statCell}>
-                      <StatTile label="Exhausted" value={stats.data.exhausted ?? 0} tone="warning" compact />
-                    </View>
-                    <View style={styles.statCell}>
-                      <StatTile label="Expired" value={stats.data.expired ?? 0} tone="danger" compact />
-                    </View>
-                    <View style={styles.statCell}>
-                      <StatTile label="Revoked" value={stats.data.revoked} tone="danger" compact />
-                    </View>
+                    <View style={styles.statCell}><StatTile label="Exhausted" value={stats.data.exhausted ?? 0} tone="warning" compact /></View>
+                    <View style={styles.statCell}><StatTile label="Expired" value={stats.data.expired ?? 0} tone="danger" compact /></View>
+                    <View style={styles.statCell}><StatTile label="Revoked" value={stats.data.revoked} tone="danger" compact /></View>
                   </View>
                 </Card>
               </Section>
             ) : null}
 
-            <TextField label="Search username" value={searchInput} onChangeText={setSearchInput} autoCapitalize="none" />
-            {routers.error ? <ErrorState message={routers.error.message} onRetry={() => void routers.reload()} /> : null}
-            <SelectChips
-              options={routerOptions}
-              value={routerFilter}
-              onChange={(value) => setRouterFilter(value ?? '')}
-            />
-            <SelectChips options={LIFECYCLE_OPTIONS} value={lifecycle} onChange={(value) => setLifecycle(value ?? '')} />
+            <Section title="Filters">
+              <Card style={styles.filterCard}>
+                <TextField label="Search username" value={searchInput} onChangeText={setSearchInput} autoCapitalize="none" placeholder="Search vouchers…" />
+                {routers.error ? <ErrorState message={routers.error.message} onRetry={() => void routers.reload()} /> : null}
+                <Text style={styles.filterLabel}>Router</Text>
+                <SelectChips
+                  options={routerOptions}
+                  value={routerFilter}
+                  onChange={(value) => setRouterFilter(value ?? '')}
+                />
+                <Text style={styles.filterLabel}>Lifecycle</Text>
+                <SelectChips options={LIFECYCLE_OPTIONS} value={lifecycle} onChange={(value) => setLifecycle(value ?? '')} />
+              </Card>
+            </Section>
 
             {selectedItems.length > 0 ? (
-              <Section title={`${selectedItems.length} selected`}>
-                <Card>
-                  <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap' }}>
-                    <Button label="Provision" compact loading={bulkProvision.pending} disabled={provisionable.length === 0} onPress={() => confirmBulk('provision')} />
-                    <Button label="Revoke" compact variant="danger" loading={bulkRevoke.pending} disabled={revocable.length === 0} onPress={() => confirmBulk('revoke')} />
-                    <Button label="Print" compact variant="secondary" loading={print.pending} disabled={printable.length === 0} onPress={printSelected} />
-                  </View>
-                </Card>
-              </Section>
+              <Card style={styles.selectionCard}>
+                <View style={styles.selectionHeader}>
+                  <Badge label={`${selectedItems.length} selected`} tone="neutral" />
+                  <Text style={styles.selectionHint}>Bulk actions apply to eligible vouchers.</Text>
+                </View>
+                <View style={styles.selectionActions}>
+                  <Button label="Provision" compact loading={bulkProvision.pending} disabled={provisionable.length === 0} onPress={() => confirmBulk('provision')} />
+                  <Button label="Revoke" compact variant="danger" loading={bulkRevoke.pending} disabled={revocable.length === 0} onPress={() => confirmBulk('revoke')} />
+                  <Button label="Print" compact variant="secondary" loading={print.pending} disabled={printable.length === 0} onPress={printSelected} />
+                </View>
+              </Card>
             ) : null}
 
             <View style={styles.listHeading}>
               <Text style={styles.listHeadingText}>Vouchers</Text>
+              <Text style={styles.listHeadingMeta}>{list.meta.total ?? list.items.length} total</Text>
             </View>
           </>
         }
@@ -393,26 +390,19 @@ function VoucherRow({
 }
 
 const styles = StyleSheet.create({
-  statsRow: {
-    flexDirection: 'row',
-    gap: theme.spacing.xs,
-  },
-  statsRowSecond: {
-    marginTop: theme.spacing.xs,
-  },
-  statCell: {
-    flex: 1,
-    minWidth: 0,
-  },
-  listHeading: {
-    marginTop: theme.spacing.lg,
-    marginBottom: theme.spacing.sm,
-  },
-  listHeadingText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: theme.colors.text,
-  },
+  summaryCard: { padding: theme.spacing.sm },
+  filterCard: { paddingBottom: theme.spacing.xs },
+  filterLabel: { fontSize: 12, fontWeight: '700', color: theme.colors.muted, marginBottom: 6, marginTop: 2 },
+  statsRow: { flexDirection: 'row', gap: theme.spacing.xs },
+  statsRowSecond: { marginTop: theme.spacing.xs },
+  statCell: { flex: 1, minWidth: 0 },
+  selectionCard: { borderColor: '#BFDBFE', backgroundColor: '#F8FBFF' },
+  selectionHeader: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm, marginBottom: theme.spacing.sm },
+  selectionHint: { flex: 1, fontSize: 12, color: theme.colors.muted },
+  selectionActions: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
+  listHeading: { marginTop: theme.spacing.lg, marginBottom: theme.spacing.sm, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  listHeadingText: { fontSize: 15, fontWeight: '700', color: theme.colors.text },
+  listHeadingMeta: { fontSize: 12, color: theme.colors.muted, fontWeight: '600' },
   cardRow: {
     backgroundColor: theme.colors.surface,
     borderLeftWidth: 1,

@@ -1,8 +1,8 @@
-# NetVouch Mobile
+# NetPilot Mobile
 
-Smart Network. Seamless Access.
+Intelligent network management
 
-Expo + TypeScript client for the NetVouch Laravel `/api/v1` mobile API. It uses Expo Router, secure token storage, and a small custom UI layer.
+Expo + TypeScript client for the NetPilot Laravel `/api/v1` mobile API. It uses Expo Router, secure token storage, and a small custom UI layer.
 
 ## Setup
 

@@ -1,6 +1,6 @@
 # Push notifications
 
-NetVouch sends push alerts from the Laravel API through Expo's push service.
+NetPilot sends push alerts from the Laravel API through Expo's push service.
 Each alert is also stored in Laravel's database notifications table so the app
 has a durable in-app history with unread state. The mobile app registers a
 device token after sign-in and removes it on sign-out or account deactivation.

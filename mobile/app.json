@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "NetVouch",
+    "name": "NetPilot",
     "slug": "mmutech-mobile",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -45,7 +45,7 @@
       [
         "@ricka7x/expo-thermal-printer",
         {
-          "bluetoothPermission": "NetVouch uses Bluetooth to print Wi-Fi vouchers on a thermal receipt printer."
+          "bluetoothPermission": "NetPilot uses Bluetooth to print Wi-Fi vouchers on a thermal receipt printer."
         }
       ]
     ]

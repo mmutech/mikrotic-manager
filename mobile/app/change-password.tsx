@@ -105,7 +105,7 @@ export default function ChangePasswordScreen() {
         <PageHeader
           back
           title="Change password"
-          subtitle="Keep your NetVouch account secure"
+          subtitle="Keep your NetPilot account secure"
         />
       }>
       {user?.must_change_password ? (

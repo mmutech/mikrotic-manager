@@ -12,6 +12,7 @@ use App\Models\Transaction;
 use App\Services\SubscriptionService;
 use App\Services\Vouchers\PurchaseFulfillmentService;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 use Throwable;
@@ -30,7 +31,7 @@ class PaystackService
         $this->secret = config('services.paystack.secret') ?? '';
     }
 
-    public function initialize(Purchase $purchase): array
+    public function initialize(Purchase $purchase, ?string $callbackUrl = null): array
     {
         $purchase->loadMissing(['customer', 'plan']);
         $reference = 'PSK-'.strtoupper(Str::random(16));
@@ -46,7 +47,9 @@ class PaystackService
             'currency' => $purchase->currency,
             'status' => TransactionStatus::Pending,
             'channel' => 'card',
-            'metadata' => ['purchase_public_id' => $purchase->public_id],
+            'metadata' => array_merge($purchase->metadata ?? [], [
+                'purchase_public_id' => $purchase->public_id,
+            ]),
         ]);
 
         try {
@@ -57,7 +60,7 @@ class PaystackService
                     'amount' => (int) round($purchase->total_amount * 100),
                     'currency' => $purchase->currency,
                     'reference' => $reference,
-                    'callback_url' => route('paystack.callback'),
+                    'callback_url' => $callbackUrl ?: route('paystack.callback'),
                     'metadata' => [
                         'purchase_id' => $purchase->public_id,
                         'plan_id' => $purchase->plan->code,
@@ -116,6 +119,34 @@ class PaystackService
             $metadata['gateway_status'] = $status;
 
             if ($status === 'success') {
+                $gatewayAmount = $data['data']['amount'] ?? null;
+                $gatewayCurrency = $data['data']['currency'] ?? null;
+
+                $amountMatches = is_numeric($gatewayAmount)
+                    && (int) $gatewayAmount === (int) round(((float) $transaction->amount) * 100);
+                $currencyMatches = is_string($gatewayCurrency)
+                    && strtoupper($gatewayCurrency) === strtoupper((string) $transaction->currency);
+
+                // Never activate or fulfil a payment whose gateway amount or
+                // currency does not match what we asked Paystack to charge.
+                // Leave the transaction pending so a correct verification can
+                // still succeed and the mismatch stays visible for review.
+                if (! $amountMatches || ! $currencyMatches) {
+                    $metadata['verification_error'] = $amountMatches ? 'currency_mismatch' : 'amount_mismatch';
+
+                    $transaction->update(['metadata' => $metadata]);
+
+                    Log::warning('paystack.verify.payment_mismatch', [
+                        'reference' => $reference,
+                        'expected_amount' => (int) round(((float) $transaction->amount) * 100),
+                        'gateway_amount' => $gatewayAmount,
+                        'expected_currency' => $transaction->currency,
+                        'gateway_currency' => $gatewayCurrency,
+                    ]);
+
+                    return $data;
+                }
+
                 $update = [
                     'status' => TransactionStatus::Paid,
                     'provider_reference' => $data['data']['reference'] ?? $reference,
@@ -164,6 +195,7 @@ class PaystackService
                 }
 
                 $transaction->update($update);
+                $this->revertPurchase($transaction->purchase, PurchaseStatus::Cancelled, 'Payment was abandoned before completion.');
             } else {
                 $update = [
                     'status' => TransactionStatus::Failed,
@@ -176,13 +208,14 @@ class PaystackService
                 }
 
                 $transaction->update($update);
+                $this->revertPurchase($transaction->purchase, PurchaseStatus::Failed, $update['failure_reason'] ?? 'Payment failed.');
             }
         }
 
         return $data;
     }
 
-    public function createPurchase(Customer $customer, Plan $plan, Router $router, int $quantity = 1): Purchase
+    public function createPurchase(Customer $customer, Plan $plan, Router $router, int $quantity = 1, array $metadata = []): Purchase
     {
         if ($quantity < 1) {
             throw new InvalidArgumentException('Purchase quantity must be at least one.');
@@ -200,6 +233,22 @@ class PaystackService
             'total_amount' => $total,
             'currency' => $plan->currency,
             'status' => PurchaseStatus::PendingPayment,
+            'metadata' => $metadata,
+        ]);
+    }
+
+    private function revertPurchase(?Purchase $purchase, PurchaseStatus $status, ?string $reason): void
+    {
+        if (! $purchase || $purchase->status !== PurchaseStatus::PendingPayment) {
+            return;
+        }
+
+        $purchase->update([
+            'status' => $status,
+            'metadata' => array_merge($purchase->metadata ?? [], [
+                'payment_failure_reason' => $reason,
+                'payment_failed_at' => now()->toIso8601String(),
+            ]),
         ]);
     }
 }

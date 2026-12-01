@@ -102,12 +102,15 @@ export default function ReportsScreen() {
             {index === 0 || rows[index - 1]?.section !== item.section ? (
               <Text style={styles.sectionHeading}>{item.section}</Text>
             ) : null}
-            <ListRow
-              title={item.title}
-              subtitle={item.subtitle}
-              trailing={item.trailing}
-              onPress={item.onPress}
-            />
+            <Card style={styles.rowCard}>
+              <ListRow
+                title={item.title}
+                subtitle={item.subtitle}
+                trailing={item.trailing}
+                onPress={item.onPress}
+                style={styles.row}
+              />
+            </Card>
           </View>
         )}
         loading={false}
@@ -286,18 +289,8 @@ function ReportSummary({ tab, data }: { tab: ReportTab; data: ReportData[ReportT
 }
 
 const styles = StyleSheet.create({
-  statGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-  },
-  sectionHeading: {
-    marginTop: theme.spacing.sm,
-    marginBottom: theme.spacing.xxs,
-    fontSize: 12,
-    fontWeight: '700',
-    color: theme.colors.muted,
-    textTransform: 'uppercase',
-    letterSpacing: 0.6,
-  },
+  statGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  sectionHeading: { marginTop: theme.spacing.sm, marginBottom: 8, fontSize: 12, fontWeight: '700', color: theme.colors.muted, textTransform: 'uppercase', letterSpacing: 0.6 },
+  rowCard: { paddingVertical: 0, marginBottom: theme.spacing.sm },
+  row: { borderBottomWidth: 0 },
 });

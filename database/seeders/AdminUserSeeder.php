@@ -21,7 +21,7 @@ class AdminUserSeeder extends Seeder
         $user = User::withTrashed()->firstOrNew(['email' => $email]);
         $isNew = ! $user->exists;
 
-        $user->name = (string) config('mmutech.seed.admin_name', 'NetVouch Administrator');
+        $user->name = (string) config('mmutech.seed.admin_name', 'NetPilot Administrator');
         $user->status = UserStatus::Active;
 
         if ($isNew || blank($user->password)) {

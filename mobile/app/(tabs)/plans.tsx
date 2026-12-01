@@ -9,6 +9,7 @@ import { canManagePlans } from '@/src/auth/permissions';
 import {
   Badge,
   Button,
+  Card,
   EmptyState,
   ErrorState,
   ListRow,
@@ -94,24 +95,27 @@ export default function PlansScreen() {
         ListEmptyComponent={<EmptyState title="No plans found" message="Adjust the filters or create a new plan." />}
         ListHeaderComponent={
           <>
-            <TextField label="Search plans" value={search} onChangeText={setSearch} placeholder="Name or code" autoCapitalize="none" />
-
-            <Section title="Router">
-              {routers.loading && !routers.data ? <LoadingState label="Loading routers…" /> : null}
-              {routers.error ? <ErrorState message={routers.error.message} onRetry={() => void routers.reload()} /> : null}
-              {routers.data ? (
-                <SelectChips
-                  options={routers.data.items.map((item) => ({ label: item.name, value: String(item.public_id ?? item.id) }))}
-                  value={routerFilter || null}
-                  onChange={(value) => setRouterFilter(value ?? '')}
-                />
-              ) : null}
+            <Section title="Filters">
+              <Card style={styles.filterCard}>
+                <TextField label="Search plans" value={search} onChangeText={setSearch} placeholder="Name or code" autoCapitalize="none" />
+                <Text style={styles.filterLabel}>Router</Text>
+                {routers.loading && !routers.data ? <LoadingState label="Loading routers…" /> : null}
+                {routers.error ? <ErrorState message={routers.error.message} onRetry={() => void routers.reload()} /> : null}
+                {routers.data ? (
+                  <SelectChips
+                    options={[{ label: 'All routers', value: '' }, ...routers.data.items.map((item) => ({ label: item.name, value: String(item.public_id ?? item.id) }))]}
+                    value={routerFilter}
+                    onChange={(value) => setRouterFilter(value ?? '')}
+                  />
+                ) : null}
+                <Text style={styles.filterLabel}>Status</Text>
+                <SelectChips options={ACTIVE_OPTIONS} value={active} onChange={(value) => setActive(value ?? '')} />
+              </Card>
             </Section>
 
-            <SelectChips options={ACTIVE_OPTIONS} value={active} onChange={(value) => setActive(value ?? '')} />
-
             <View style={styles.listHeading}>
-              <Text style={styles.listHeadingText}>{list.meta.total ?? list.items.length} plan(s)</Text>
+              <Text style={styles.listHeadingText}>Plans</Text>
+              <Text style={styles.listHeadingMeta}>{list.meta.total ?? list.items.length} total</Text>
             </View>
           </>
         }
@@ -121,15 +125,11 @@ export default function PlansScreen() {
 }
 
 const styles = StyleSheet.create({
-  listHeading: {
-    marginTop: theme.spacing.lg,
-    marginBottom: theme.spacing.sm,
-  },
-  listHeadingText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: theme.colors.text,
-  },
+  filterCard: { paddingBottom: theme.spacing.xs },
+  filterLabel: { fontSize: 12, fontWeight: '700', color: theme.colors.muted, marginBottom: 6, marginTop: 2 },
+  listHeading: { marginTop: theme.spacing.lg, marginBottom: theme.spacing.sm, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  listHeadingText: { fontSize: 15, fontWeight: '700', color: theme.colors.text },
+  listHeadingMeta: { fontSize: 12, color: theme.colors.muted, fontWeight: '600' },
   row: {
     backgroundColor: theme.colors.surface,
     paddingHorizontal: theme.spacing.md,

@@ -1,6 +1,6 @@
 # Process Flows and Test Cases
 
-This document describes the core flows currently implemented in NetVouch and a focused regression-test set for them. The diagrams reflect the code paths in this repository; they do not imply that missing integrations are already available.
+This document describes the core flows currently implemented in NetPilot and a focused regression-test set for them. The diagrams reflect the code paths in this repository; they do not imply that missing integrations are already available.
 
 ## 1. Authentication and access
 
@@ -164,6 +164,7 @@ Use isolated database fixtures and fake queues/HTTP/router gateways where applic
 | RTR-04 | Run a connection test with a successful fake probe. | Health check and router health fields are updated; failure count resets; associated router job succeeds. | Partial: `RouterJobTest` covers router-job status, not the probe result |
 | RTR-05 | Run a connection test with authentication/configuration failure and with a connectivity failure. | Health check records the category; enabled router becomes error for authentication/configuration or offline for connectivity; failure count increments; sensitive error content is redacted. | Recommended |
 | RTR-06 | Trigger scheduled sync with monitored, disabled, and already-pending routers. | Only monitored routers without an existing pending test are queued; no duplicate check is created. | Partial: `RouterJobTest` covers pending-test detection |
+| RTR-07 | Discover HotSpot server profiles, set DNS name/login methods/cookie lifetime, generate terminal commands, confirm, and queue captive portal profile configuration. | Commands are generated without router mutation; confirmation queues `configure_hotspot_server_profile`; job payload stores normalized config and read-back verification covers `dns-name`, `login-by`, and `http-cookie-lifetime`; mismatches fail the job. | Existing: `RouterHotspotServerProfileConfigurationTest` |
 
 ### Vouchers
 

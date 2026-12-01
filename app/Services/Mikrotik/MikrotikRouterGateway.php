@@ -656,6 +656,101 @@ class MikrotikRouterGateway implements RouterGateway
         }
     }
 
+    public function configureHotspotServerProfile(Router $router, array $configuration, string $correlationId): array
+    {
+        $configuration = \App\Support\HotspotServerProfileConfiguration::normalize($configuration);
+        $desired = \App\Support\HotspotServerProfileConfiguration::desiredSettings($configuration);
+        $client = $this->connections->make($router);
+        $endpoint = '/rest/ip/hotspot/profile';
+        $profiles = $this->getRows($client, $router, $endpoint, $correlationId);
+
+        $managed = array_values(array_filter(
+            $profiles,
+            fn (array $profile): bool => ($profile['name'] ?? null) === $configuration['name'],
+        ));
+
+        if ($managed === []) {
+            throw RouterProbeException::configuration("HotSpot server profile {$configuration['name']} was not found on this router.");
+        }
+
+        if (count($managed) > 1) {
+            throw RouterProbeException::configuration("Duplicate HotSpot server profiles named {$configuration['name']} were found. Review the router before retrying.");
+        }
+
+        $profile = $managed[0];
+        $profileId = $this->stringOrNull($profile['.id'] ?? null);
+
+        if ($profileId === null || preg_match('/\A[\w.*-]+\z/D', $profileId) !== 1) {
+            throw RouterProbeException::configuration('The HotSpot server profile cannot be updated because RouterOS returned an invalid identifier.');
+        }
+
+        $currentDnsName = $this->stringOrNull($profile['dns-name'] ?? null) ?? '';
+        $desiredDnsName = $desired['dns-name'] ?? '';
+        $currentLoginBy = $this->stringOrNull($profile['login-by'] ?? null) ?? '';
+        $currentCookieLifetimeSeconds = $this->parseUptime($this->stringOrNull($profile['http-cookie-lifetime'] ?? null));
+        $desiredCookieLifetimeSeconds = array_key_exists('http-cookie-lifetime', $desired)
+            ? $this->parseUptime($desired['http-cookie-lifetime'])
+            : null;
+
+        $needsPatch = $currentDnsName !== $desiredDnsName
+            || $currentLoginBy !== $desired['login-by'];
+
+        if (array_key_exists('http-cookie-lifetime', $desired)) {
+            $needsPatch = $needsPatch
+                || $currentCookieLifetimeSeconds === null
+                || $desiredCookieLifetimeSeconds === null
+                || $currentCookieLifetimeSeconds !== $desiredCookieLifetimeSeconds;
+        }
+
+        if ($needsPatch) {
+            $this->patch(
+                $client,
+                $router,
+                $endpoint.'/'.$profileId,
+                $desired,
+                $configuration['name'],
+                $correlationId,
+            );
+        }
+
+        $updatedProfiles = $this->getRows($client, $router, $endpoint, $correlationId);
+        $updated = array_values(array_filter(
+            $updatedProfiles,
+            fn (array $row): bool => ($row['name'] ?? null) === $configuration['name'],
+        ));
+
+        $verified = $updated[0] ?? null;
+        $verifiedLoginBy = $this->stringOrNull($verified['login-by'] ?? null) ?? '';
+        $verifiedDnsName = $this->stringOrNull($verified['dns-name'] ?? null) ?? '';
+        $verifiedCookieLifetimeSeconds = $this->parseUptime($this->stringOrNull($verified['http-cookie-lifetime'] ?? null));
+
+        $cookieOk = ! array_key_exists('http-cookie-lifetime', $desired)
+            || (
+                $verifiedCookieLifetimeSeconds !== null
+                && $desiredCookieLifetimeSeconds !== null
+                && $verifiedCookieLifetimeSeconds === $desiredCookieLifetimeSeconds
+            );
+
+        return [
+            'hotspot_profile' => $this->check(
+                $verified !== null,
+                'The HotSpot server profile exists on the router.',
+            ),
+            'hotspot_profile_login' => $this->check(
+                $verifiedLoginBy === $desired['login-by'],
+                'HotSpot login methods were read back from the router profile.',
+            ),
+            'hotspot_profile_dns_name' => $this->check(
+                $verifiedDnsName === $desiredDnsName,
+                'HotSpot DNS name was read back from the router profile.',
+            ),
+            'hotspot_profile_cookie' => $this->check(
+                $cookieOk,
+                'HotSpot cookie lifetime was read back from the router profile.',
+            ),
+        ];
+    }
+
     public function routerInterfaces(Router $router, string $correlationId): array
     {
         $rows = $this->getRows(

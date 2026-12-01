@@ -1,67 +1,108 @@
-# NetVouch
+# NetPilot
 
-Smart Network. Seamless Access.
+Intelligent network management
 
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+NetPilot is a Laravel application for managing MikroTik RouterOS 7 routers, hotspot plans, vouchers, subscriptions, and operational reporting. It includes a web app (Livewire/Blade), a versioned API (`/api/v1`), and an Expo mobile app for field operations.
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+## Core capabilities
 
-## About Laravel
+- **Router management**: register RouterOS routers, test connectivity, monitor health, and run queued configuration jobs with read-back verification.
+- **Router configuration**: LAN bridge, DHCP/NAT/firewall, HotSpot server, and captive portal HotSpot server profile settings (DNS name, login methods, cookie lifetime).
+- **Voucher operations**: generate, provision, sync, print, and track voucher lifecycle (`Pending`, `Available`, `Active`, `Exhausted`, `Expired`, `Voided`).
+- **Plans and subscriptions**: router-scoped plans, subscription requests/payments/approvals, and role-based operational gating.
+- **Reporting**: admin overview and voucher/revenue reporting; revenue counts active vouchers.
+- **Security**: RBAC, policies, encrypted router credentials, audit logging, host allowlisting, Paystack verification checks, and API hardening.
+- **Mobile app**: Expo app for admin/network-admin/sales-agent workflows, including home dashboard, vouchers, routers, and account flows.
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+## Tech stack
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+- **Backend**: Laravel 12, PHP 8.2+ (tested on 8.5), MySQL, queues/cache/sessions (database locally; Redis recommended in production)
+- **Frontend**: Livewire 4, Blade, Tailwind CSS v4
+- **Router integration**: RouterOS REST API via Laravel services/jobs
+- **Auth/RBAC**: Laravel auth + Sanctum API tokens + Spatie Permission
+- **Payments**: Paystack
+- **Mobile**: Expo / React Native
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+## Documentation
 
-## RouterOS Setup
+Start here:
 
-See [RouterOS Router Setup](docs/ROUTER_SETUP.md) for endpoint, API credential,
-TLS, registration, and troubleshooting instructions.
+- [User Guide](docs/USER_GUIDE.md) — step-by-step operational processes.
+- [RouterOS Router Setup](docs/ROUTER_SETUP.md) — router prerequisites, registration, TLS, and troubleshooting.
+- [Deployment Guide](docs/DEPLOYMENT.md) — production setup checklist.
+- [Runbook](docs/RUNBOOK.md) — daily operations and incident handling.
+- [Architecture](docs/ARCHITECTURE.md) — system structure and components.
+- [Process Flows & Test Cases](docs/PROCESS_FLOWS_AND_TEST_CASES.md) — flow diagrams and regression checklist.
+- [Security](docs/SECURITY.md) — security controls and reporting.
+- [Push Notifications](docs/PUSH_NOTIFICATIONS.md) — Expo/mobile notification setup.
+- [Limitations](docs/LIMITATIONS.md) — known gaps and constraints.
+- [ERD](docs/ERD.md) — data model reference.
 
-## Learning Laravel
+## Quick start (local)
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+### Prerequisites
 
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+- PHP 8.2+
+- Composer
+- Node.js + npm
+- MySQL 8+/9+
 
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
+### Setup
 
-## Agentic Development
-
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
-
-```bash
-composer require laravel/boost --dev
-
-php artisan boost:install
+```powershell
+cp .env.example .env
+php artisan key:generate
+composer install
+npm ci
+php artisan migrate --seed
+npm run build
 ```
 
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
+### Run
 
-## Contributing
+```powershell
+php artisan serve
+php artisan queue:work --tries=3 --timeout=90
+php artisan schedule:work
+```
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+For Vite dev assets during UI work:
 
-## Code of Conduct
+```powershell
+npm run dev
+```
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+## Mobile app
 
-## Security Vulnerabilities
+```powershell
+cd mobile
+npm install
+npm run start
+```
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+Configure `mobile/.env` with `EXPO_PUBLIC_API_URL`. For Android emulator, use `http://10.0.2.2:8000/api/v1`.
+
+## Testing
+
+Run the full Laravel test suite:
+
+```powershell
+php artisan test --compact
+```
+
+If your local `.env.testing`/`phpunit.xml` points at a different DB, use the local test DB override used in this workspace:
+
+```powershell
+$env:DB_HOST='127.0.0.1'; $env:DB_PORT='3306'; $env:DB_DATABASE='mmutech_test'; $env:DB_USERNAME='root'; $env:DB_PASSWORD='root'; php artisan test --compact
+```
+
+## Operational notes
+
+- Router-changing actions are queued and should be verified by read-back reports.
+- Captive portal profile configuration supports DNS name, login methods, and cookie lifetime on RouterOS HotSpot server profiles.
+- Voucher revenue metrics count active vouchers only.
+- Do not commit secrets or `.env` files.
 
 ## License
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+Proprietary/internal unless otherwise specified by repository ownership. Third-party framework components retain their upstream licenses.

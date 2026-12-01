@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router';
 import { CheckCheck } from 'lucide-react-native';
 import { useState } from 'react';
+import { View } from 'react-native';
 
 import { api } from '@/src/api/endpoints';
 import {
@@ -16,6 +17,7 @@ import {
 import { PaginatedList } from '@/src/components/PaginatedList';
 import { usePaginatedResource } from '@/src/hooks/usePaginatedResource';
 import { formatDate } from '@/src/format';
+import { theme } from '@/src/theme';
 import type { AppNotification } from '@/src/types';
 
 const SCREENS: Record<string, string> = {
@@ -94,12 +96,15 @@ export default function NotificationsScreen() {
           const subtitle = [item.body, formatDate(item.created_at)].filter(Boolean).join(' · ');
 
           return (
-            <ListRow
-              title={item.title ?? item.kind}
-              subtitle={subtitle}
-              trailing={item.is_read ? undefined : <Badge label="New" tone="success" />}
-              onPress={() => void openNotification(item)}
-            />
+            <Card style={{ paddingVertical: 0, marginBottom: theme.spacing.sm }}>
+              <ListRow
+                title={item.title ?? item.kind}
+                subtitle={subtitle}
+                trailing={item.is_read ? undefined : <Badge label="New" tone="success" />}
+                onPress={() => void openNotification(item)}
+                style={{ borderBottomWidth: 0 }}
+              />
+            </Card>
           );
         }}
         loading={list.loading}
@@ -123,6 +128,7 @@ export default function NotificationsScreen() {
             message="Subscription, voucher, and router alerts will appear here."
           />
         }
+        ListFooterComponent={<View style={{ height: 8 }} />}
       />
     </Screen>
   );

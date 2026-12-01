@@ -15,6 +15,7 @@ class TransactionPolicy
         if ($user->hasRole('finance') || $user->hasRole('network-admin') || $user->hasRole('support')) {
             return $user->can('transactions.view') && $user->routers()->exists();
         }
+
         return $user->can('transactions.view');
     }
 
@@ -26,6 +27,7 @@ class TransactionPolicy
         if ($user->hasRole('finance') || $user->hasRole('network-admin') || $user->hasRole('support')) {
             return $user->can('transactions.view') && $user->canAccessRouter($transaction->router);
         }
+
         return $user->can('transactions.view');
     }
 
@@ -46,11 +48,13 @@ class TransactionPolicy
 
     public function verify(User $user, Transaction $transaction): bool
     {
-        return $user->can('transactions.verify');
+        // Verifying or refunding changes money, so it must respect the same
+        // router boundary as viewing the transaction.
+        return $user->can('transactions.verify') && $this->view($user, $transaction);
     }
 
     public function refund(User $user, Transaction $transaction): bool
     {
-        return $user->can('transactions.refund');
+        return $user->can('transactions.refund') && $this->view($user, $transaction);
     }
 }

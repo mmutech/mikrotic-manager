@@ -4,7 +4,7 @@ namespace App\Jobs;
 
 use App\Enums\UserStatus;
 use App\Models\User;
-use App\Notifications\NetVouchNotification;
+use App\Notifications\NetPilotNotification;
 use App\Services\PushNotificationService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -41,7 +41,7 @@ class SendPushNotificationJob implements ShouldQueue
         $kind = is_string($this->data['kind'] ?? null) ? (string) $this->data['kind'] : 'general';
 
         foreach ($users as $user) {
-            $user->notify(new NetVouchNotification($this->title, $this->body, $kind, $this->data));
+            $user->notify(new NetPilotNotification($this->title, $this->body, $kind, $this->data));
         }
 
         $service->sendToUsers($users, $this->title, $this->body, $this->data);

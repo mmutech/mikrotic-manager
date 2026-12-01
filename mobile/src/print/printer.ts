@@ -28,7 +28,7 @@ export interface PrinterStatus {
 export type ConnectionSubscription = { remove: () => void };
 
 const NATIVE_MODULE_MISSING_MESSAGE =
-  'This NetVouch build does not include Bluetooth printing. Install the latest development build, or share the voucher PDF instead.';
+  'This NetPilot build does not include Bluetooth printing. Install the latest development build, or share the voucher PDF instead.';
 
 function printerError(
   code: string,
@@ -57,7 +57,7 @@ function assertNativePrinterAvailable(): void {
   if (Constants.appOwnership === 'expo') {
     throw printerError(
       'native_module_missing',
-      'Expo Go cannot access the Bluetooth printer. Install the NetVouch development build, or share the voucher PDF instead.',
+      'Expo Go cannot access the Bluetooth printer. Install the NetPilot development build, or share the voucher PDF instead.',
     );
   }
 
@@ -95,7 +95,7 @@ export async function readPrinterStatus(): Promise<PrinterStatus> {
       ...fallback,
       issue: 'expo_go',
       message:
-        'Expo Go cannot access the Bluetooth printer. Install the NetVouch development build, or share the voucher PDF instead.',
+        'Expo Go cannot access the Bluetooth printer. Install the NetPilot development build, or share the voucher PDF instead.',
     };
   }
 
@@ -189,7 +189,7 @@ export async function openBluetoothSettings(): Promise<void> {
   if (Constants.appOwnership === 'expo') {
     throw printerError(
       'settings_unavailable',
-      'Bluetooth settings cannot be opened from Expo Go. Open Android Settings → Connected devices → Pair new device manually, then install the NetVouch development build.',
+      'Bluetooth settings cannot be opened from Expo Go. Open Android Settings → Connected devices → Pair new device manually, then install the NetPilot development build.',
     );
   }
 
@@ -207,7 +207,7 @@ export async function openAppSettings(): Promise<void> {
   if (Constants.appOwnership === 'expo') {
     throw printerError(
       'settings_unavailable',
-      'App permissions cannot be opened from Expo Go. Install the NetVouch development build, then use Open app settings here.',
+      'App permissions cannot be opened from Expo Go. Install the NetPilot development build, then use Open app settings here.',
     );
   }
 

@@ -2,14 +2,14 @@
 
 return [
     'brand' => [
-        'name' => 'NetVouch',
+        'name' => 'NetPilot',
         'product' => 'Router & Data Bundle Management',
-        'tagline' => 'Smart Network. Seamless Access.',
+        'tagline' => 'Intelligent network management',
         'support_email' => env('MMUTECH_SUPPORT_EMAIL', 'support@mmutech.local'),
     ],
 
     'seed' => [
-        'admin_name' => env('MMUTECH_ADMIN_NAME', 'NetVouch Administrator'),
+        'admin_name' => env('MMUTECH_ADMIN_NAME', 'NetPilot Administrator'),
         'admin_email' => env('MMUTECH_ADMIN_EMAIL', 'admin@mmutech.local'),
         'admin_password' => env('MMUTECH_ADMIN_PASSWORD'),
 

@@ -24,7 +24,15 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->api(append: [
             SetCorrelationId::class,
+            SecurityHeaders::class,
         ]);
+
+        // Reject spoofed Host headers so generated URLs (password reset links,
+        // payment callbacks) cannot be redirected to an attacker-controlled
+        // domain. Laravel skips this in local environments and during tests.
+        // The closure defers the config lookup until request time, because the
+        // config repository is not booted yet when this closure runs.
+        $middleware->trustHosts(at: fn (): array => config('app.trusted_hosts', []));
 
         $middleware->validateCsrfTokens(except: [
             'webhooks/paystack',

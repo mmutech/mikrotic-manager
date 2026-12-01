@@ -142,6 +142,7 @@ export default function SubscriptionRequestsScreen() {
 
             <View style={styles.listHeading}>
               <Text style={styles.listHeadingText}>{`${status[0].toUpperCase()}${status.slice(1)} requests`}</Text>
+              <Text style={styles.listHeadingMeta}>{list.meta.total ?? list.items.length} total</Text>
             </View>
           </>
         }
@@ -255,15 +256,9 @@ function RequestRow({
 }
 
 const styles = StyleSheet.create({
-  listHeading: {
-    marginTop: theme.spacing.lg,
-    marginBottom: theme.spacing.sm,
-  },
-  listHeadingText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: theme.colors.text,
-  },
+  listHeading: { marginTop: theme.spacing.lg, marginBottom: theme.spacing.sm, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  listHeadingText: { fontSize: 15, fontWeight: '700', color: theme.colors.text },
+  listHeadingMeta: { fontSize: 12, color: theme.colors.muted, fontWeight: '600' },
   cardRow: {
     backgroundColor: theme.colors.surface,
     borderLeftWidth: 1,

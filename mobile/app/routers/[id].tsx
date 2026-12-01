@@ -1,7 +1,7 @@
 import { useLocalSearchParams } from 'expo-router';
 import { Zap } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { api } from '@/src/api/endpoints';
 import { useAuth } from '@/src/auth/AuthContext';
@@ -18,12 +18,14 @@ import {
   PageHeader,
   Screen,
   Section,
+  StatTile,
 } from '@/src/components/ui';
 import { PaginatedList } from '@/src/components/PaginatedList';
 import { useAction } from '@/src/hooks/useAction';
 import { useLocalPagination } from '@/src/hooks/useLocalPagination';
 import { useResource } from '@/src/hooks/useResource';
 import { formatDate, statusTone } from '@/src/format';
+import { theme } from '@/src/theme';
 import type { HotspotProfile } from '@/src/types';
 
 export default function RouterDetailScreen() {
@@ -93,8 +95,9 @@ export default function RouterDetailScreen() {
         />
       }>
       {notice ? (
-        <Card>
-          <InfoRow label="Result" value={notice} />
+        <Card style={styles.noticeCard}>
+          <Text style={styles.noticeLabel}>Result</Text>
+          <Text style={styles.noticeText}>{notice}</Text>
         </Card>
       ) : null}
 
@@ -103,20 +106,33 @@ export default function RouterDetailScreen() {
 
       {router ? (
         <>
-          <Card>
-            <Badge label={router.status ?? (router.is_online ? 'online' : 'offline')} tone={statusTone(router.status ?? (router.is_online ? 'online' : 'offline'))} />
-            <View style={{ height: 12 }} />
-            <InfoRow label="Public ID" value={router.public_id ?? '—'} />
-            <InfoRow label="Host" value={`${router.host ?? '—'}:${router.rest_port ?? '—'}`} />
-            <InfoRow label="Location" value={router.location ?? router.site ?? '—'} />
-            <InfoRow label="Latency" value={router.latency_ms === null || router.latency_ms === undefined ? '—' : `${router.latency_ms} ms`} />
-            <InfoRow label="Last seen" value={formatDate(router.last_seen_at)} />
-            <InfoRow label="Monitoring" value={router.monitoring_enabled ? 'Enabled' : 'Disabled'} />
-            <InfoRow label="Failures" value={String(router.consecutive_failures ?? 0)} />
+          <Card style={styles.heroCard}>
+            <View style={styles.heroTop}>
+              <View style={styles.heroText}>
+                <Text style={styles.heroTitle}>{router.name}</Text>
+                <Text style={styles.heroSubtitle}>{router.identity ?? router.host ?? 'No identity'}</Text>
+              </View>
+              <Badge label={router.status ?? (router.is_online ? 'online' : 'offline')} tone={statusTone(router.status ?? (router.is_online ? 'online' : 'offline'))} />
+            </View>
+            <View style={styles.metricRow}>
+              <View style={styles.metricCell}><StatTile label="Latency" value={router.latency_ms === null || router.latency_ms === undefined ? '—' : `${router.latency_ms}ms`} compact /></View>
+              <View style={styles.metricCell}><StatTile label="Failures" value={String(router.consecutive_failures ?? 0)} compact tone={(router.consecutive_failures ?? 0) > 0 ? 'danger' : 'success'} /></View>
+              <View style={styles.metricCell}><StatTile label="Monitoring" value={router.monitoring_enabled ? 'On' : 'Off'} compact tone={router.monitoring_enabled ? 'success' : 'warning'} /></View>
+            </View>
           </Card>
 
-          <Section title="Recent health checks">
+          <Section title="Connection details">
             <Card>
+              <InfoRow label="Public ID" value={router.public_id ?? '—'} />
+              <InfoRow label="Host" value={`${router.host ?? '—'}:${router.rest_port ?? '—'}`} />
+              <InfoRow label="Location" value={router.location ?? router.site ?? '—'} />
+              <InfoRow label="Last seen" value={formatDate(router.last_seen_at)} />
+              <InfoRow label="Last checked" value={formatDate(router.last_checked_at)} />
+            </Card>
+          </Section>
+
+          <Section title="Recent health checks">
+            <Card style={styles.listCard}>
               {healthRows.length ? (
                 <PaginatedList
                   items={healthPage.items}
@@ -140,13 +156,13 @@ export default function RouterDetailScreen() {
                   contentContainerStyle={{ paddingBottom: 0 }}
                 />
               ) : (
-                <NoRows text="No health checks recorded yet." />
+                <Text style={styles.emptyText}>No health checks recorded yet.</Text>
               )}
             </Card>
           </Section>
 
           <Section title="Pending jobs">
-            <Card>
+            <Card style={styles.listCard}>
               {jobRows.length ? (
                 <PaginatedList
                   items={jobPage.items}
@@ -170,7 +186,7 @@ export default function RouterDetailScreen() {
                   contentContainerStyle={{ paddingBottom: 0 }}
                 />
               ) : (
-                <NoRows text="No pending RouterOS jobs." />
+                <Text style={styles.emptyText}>No pending RouterOS jobs.</Text>
               )}
             </Card>
           </Section>
@@ -186,7 +202,7 @@ export default function RouterDetailScreen() {
                 onPress={() => void profiles.reload()}
               />
             }>
-            <Card>
+            <Card style={styles.listCard}>
               {profiles.error ? <ErrorState message={profiles.error.message} onRetry={() => void profiles.reload()} /> : null}
               {profileRows.length ? (
                 <PaginatedList
@@ -215,7 +231,7 @@ export default function RouterDetailScreen() {
                   contentContainerStyle={{ paddingBottom: 0 }}
                 />
               ) : profiles.data ? (
-                <NoRows text="No HotSpot profiles found on this router." />
+                <Text style={styles.emptyText}>No HotSpot profiles found on this router.</Text>
               ) : null}
             </Card>
           </Section>
@@ -226,7 +242,7 @@ export default function RouterDetailScreen() {
         visible={confirmTestOpen}
         title="Queue connection test?"
         message="This creates a tracked RouterJob and performs read-only RouterOS checks."
-        confirmLabel="Queue"
+        confirmLabel="Queue test"
         loading={test.pending}
         onCancel={() => setConfirmTestOpen(false)}
         onConfirm={() => void runTest()}
@@ -235,6 +251,17 @@ export default function RouterDetailScreen() {
   );
 }
 
-function NoRows({ text }: { text: string }) {
-  return <ListRow title={text} subtitle="" />;
-}
+const styles = StyleSheet.create({
+  noticeCard: { backgroundColor: theme.colors.primarySoft, borderColor: '#BFDBFE' },
+  noticeLabel: { fontSize: 11, fontWeight: '700', color: theme.colors.primary, textTransform: 'uppercase', letterSpacing: 0.5 },
+  noticeText: { marginTop: 4, fontSize: 14, color: theme.colors.text, fontWeight: '600' },
+  heroCard: { padding: theme.spacing.lg },
+  heroTop: { flexDirection: 'row', justifyContent: 'space-between', gap: theme.spacing.sm, alignItems: 'flex-start', marginBottom: theme.spacing.md },
+  heroText: { flex: 1, minWidth: 0 },
+  heroTitle: { fontSize: 22, fontWeight: '800', color: theme.colors.text, letterSpacing: -0.3 },
+  heroSubtitle: { marginTop: 2, fontSize: 13, color: theme.colors.muted },
+  metricRow: { flexDirection: 'row', gap: theme.spacing.xs },
+  metricCell: { flex: 1, minWidth: 0 },
+  listCard: { paddingBottom: 0 },
+  emptyText: { paddingVertical: theme.spacing.md, fontSize: 13, color: theme.colors.muted },
+});

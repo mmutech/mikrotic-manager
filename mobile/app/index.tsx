@@ -23,7 +23,7 @@ export default function Index() {
   return (
     <View style={styles.container}>
       <ActivityIndicator color={theme.colors.primary} size="large" />
-      <Text style={styles.text}>Opening NetVouch…</Text>
+      <Text style={styles.text}>Opening NetPilot…</Text>
     </View>
   );
 }

@@ -111,7 +111,7 @@ export default function AccountScreen() {
         if (value) {
           Alert.alert(
             'Notifications blocked',
-            'Allow NetVouch notifications in your device settings, then turn the switch on again.',
+            'Allow NetPilot notifications in your device settings, then turn the switch on again.',
             [
               { text: 'Not now' },
               { text: 'Open settings', onPress: () => void openPushSettings() },
@@ -304,9 +304,7 @@ export default function AccountScreen() {
             onPress={() => setConfirmation('logout')}
           />
           {signOut.error ? <ErrorState message={signOut.error.message} /> : null}
-         
-        </Card>
-         
+          <View style={styles.sessionDivider} />
           <Button
             label="Delete account"
             variant="danger"
@@ -314,12 +312,9 @@ export default function AccountScreen() {
             disabled={confirmation !== null}
             onPress={() => setConfirmation('deactivate')}
           />
-          {deactivateAccountAction.error ? (
-            <ErrorState message={deactivateAccountAction.error.message} />
-          ) : null}
-          <Text style={styles.sessionHint}>
-            Deleting your account will deactivate it, and sign you out.
-          </Text>
+          {deactivateAccountAction.error ? <ErrorState message={deactivateAccountAction.error.message} /> : null}
+          <Text style={styles.sessionHint}>Deleting your account will deactivate it and sign you out.</Text>
+        </Card>
       </Section>
 
       <ConfirmModal

@@ -1,6 +1,6 @@
 # RouterOS Router Setup
 
-This guide walks through connecting a RouterOS 7 device to NetVouch, from network
+This guide walks through connecting a RouterOS 7 device to NetPilot, from network
 and certificate preparation through registration and the first health check.
 
 ## Before you start
@@ -11,7 +11,7 @@ You need:
   WebFig administrator access.
 - The Laravel application installed, migrated, and reachable by the user
   registering the router.
-- An active NetVouch account with the `super-admin` role and router management
+- An active NetPilot account with the `super-admin` role and router management
   permission. The Routers pages also require an active application
   subscription.
 - The private management IP or DNS name of the Laravel server, for RouterOS
@@ -75,7 +75,7 @@ router's HTTPS port. Configure routing and firewalls on both sides:
 
 RouterOS REST is provided by the `www-ssl` web service. Its normal HTTPS port is
 `443`. Port `8729` is normally RouterOS binary API-over-SSL, not REST; use it for
-NetVouch only if `www-ssl` has explicitly been configured to listen on `8729`.
+NetPilot only if `www-ssl` has explicitly been configured to listen on `8729`.
 Do not expose the router REST service to the public internet.
 
 ## 3. Configure the Laravel application
@@ -111,7 +111,7 @@ verifies the router's TLS certificate.
 ## 4. Create a dedicated RouterOS REST user
 
 Do not use or share an administrator account. Create a dedicated user with
-the `rest-api` login policy and the permissions needed for NetVouch's operations.
+the `rest-api` login policy and the permissions needed for NetPilot's operations.
 
 ### WinBox or WebFig
 
@@ -132,11 +132,11 @@ do not use this sample value:
 ```
 
 The `rest-api` policy allows REST login; `read` allows read-only configuration
-commands. NetVouch also needs `write` to set the RouterOS System Identity to the
+commands. NetPilot also needs `write` to set the RouterOS System Identity to the
 registered router name; create bridges and add bridge ports; and, on explicit
 request, configure LAN addressing, DHCP, NAT, and firewall rules. RouterOS
 group policies are not a per-URL allowlist: `read` and especially `write` grant
-access beyond the endpoints NetVouch uses. Do not grant `policy` or other
+access beyond the endpoints NetPilot uses. Do not grant `policy` or other
 unnecessary permissions. If broad `write` access is not acceptable, do not use
 these configuration features with this user.
 
@@ -152,7 +152,7 @@ used.
 
 Identity synchronization writes with `PUT /rest/system/identity` and payload
 `{"name":"<registered router name>"}` after registration and when the name is
-changed in NetVouch. Scheduled health probes remain read-only.
+changed in NetPilot. Scheduled health probes remain read-only.
 
 The router detail page can discover physical Ethernet interfaces and queue
 creation or reuse of a named bridge plus the selected ports. It does not change
@@ -304,24 +304,51 @@ ports already attached to it.
 After the bridge is ready, use **DHCP, NAT & firewall** on the same page to
 configure Internet sharing. Discover interfaces and select an unbridged WAN
 Ethernet port that already has upstream IPv4 addressing and a default route;
-NetVouch does not invent upstream settings. Enter the LAN gateway address and prefix, DHCP pool range,
+NetPilot does not invent upstream settings. Enter the LAN gateway address and prefix, DHCP pool range,
 upstream DNS server addresses, and management source CIDRs. These values are
 router/site-specific and are deliberately not pre-filled. Include the
 application server's actual source address or subnet in the management CIDRs;
-otherwise the WAN input filter may cut off NetVouch's RouterOS API connection.
+otherwise the WAN input filter may cut off NetPilot's RouterOS API connection.
 Management CIDRs must use a prefix from `/8` through `/32`; a broad
 `0.0.0.0/0` management allowance is rejected.
 
 The queued configuration adds the LAN IP address, DHCP pool/server/network,
 LAN-to-WAN masquerade, and stateful firewall rules. Existing configuration is
 preserved; conflicts stop the operation, and verification warns when existing
-firewall or NAT rules precede the NetVouch rules and when existing WAN ACCEPT
+firewall or NAT rules precede the NetPilot rules and when existing WAN ACCEPT
 rules may be shadowed. The WAN input drop may interrupt VPNs or other services
 hosted on the router. The WAN forward drop applies only
 to new, non-dstnat traffic so existing port-forwarded destinations are not
 blocked by that rule. Confirm the warning before applying. **Verify
 configuration** only reads RouterOS state; it does not test Internet
 connectivity.
+
+### Captive portal HotSpot server profile
+
+Use **Captive portal profile** on the router detail page to configure the
+RouterOS HotSpot server profile used by the captive portal.
+
+1. Run **Discover router settings** so the page can load HotSpot server
+   profiles from the router.
+2. Select the **Server profile** to update.
+3. Optionally set a **DNS name** (for example `portal.example.net`). Leave it
+   blank to clear the RouterOS profile DNS name.
+4. Select **Login methods**. Supported methods are `cookie`, `http-chap`,
+   `http-pap`, `https`, and `mac-cookie`. At least one HTTP, HTTPS, or MAC
+   cookie login method must be selected.
+5. If `cookie` is enabled, set **Cookie lifetime** using a RouterOS duration
+   such as `3650d 00:00:00`.
+6. Optionally click **Generate terminal commands** to copy the RouterOS commands
+   for manual application. This does not change the router.
+7. Click **Queue captive portal profile** and confirm the warning.
+8. Wait for the `configure_hotspot_server_profile` job to finish and review the
+   **Latest captive portal profile verification** report.
+
+The job applies the profile settings through RouterOS REST and reads back the
+profile to verify `dns-name`, `login-by`, and `http-cookie-lifetime`. It does
+not modify voucher user profiles or plan mappings. If verification fails, treat
+the router as not confirmed: inspect the job error, review RouterOS state, and
+retry only after correcting the cause.
 
 The registering user receives access automatically. A super administrator can
 grant access to other staff from the router detail page.
@@ -377,7 +404,7 @@ is for recurring health checks.
 - [ ] Router host resolves only to the configured private management CIDRs.
 - [ ] RouterOS `www-ssl` is reachable from the Laravel queue worker.
 - [ ] The dedicated API user can read and write as needed; its `write` policy
-      grants broad RouterOS access beyond NetVouch's documented operations.
+      grants broad RouterOS access beyond NetPilot's documented operations.
 - [ ] The router's certificate SAN matches the registered host and its CA is
       trusted by the queue worker's PHP runtime.
 - [ ] The router appears as **Online** after the connection test.
