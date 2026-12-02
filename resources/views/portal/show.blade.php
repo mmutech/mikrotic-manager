@@ -19,6 +19,9 @@
         <div style="font-size:12px;font-weight:700;letter-spacing:.08em;opacity:.85;text-transform:uppercase">NetPilot Wi-Fi</div>
         <h1 style="margin:8px 0 6px;font-size:30px">{{ $router->name }}</h1>
         <div style="opacity:.9">Choose a package, pay securely, and get your voucher instantly after successful payment.</div>
+        @if ($hotspot)
+            <a href="{{ $hotspot['login_url'] }}" style="display:inline-block;margin-top:14px;color:#fff;font-size:13px;font-weight:700">I already have a voucher — return to Wi-Fi sign-in</a>
+        @endif
     </div>
 
     @if ($errors->any())
@@ -34,6 +37,10 @@
                 <form method="POST" action="{{ route('portal.checkout', $router->public_id) }}" style="margin-top:14px">
                     @csrf
                     <input type="hidden" name="plan_public_id" value="{{ $plan->public_id }}">
+                    @if ($hotspot)
+                        <input type="hidden" name="hotspot_login_url" value="{{ $hotspot['login_url'] }}">
+                        <input type="hidden" name="hotspot_orig_url" value="{{ $hotspot['orig_url'] ?? '' }}">
+                    @endif
                     <label>Name<input name="name" required value="{{ old('name') }}"></label>
                     <label>Email<input name="email" type="email" required value="{{ old('email') }}"></label>
                     <label>Phone (optional)<input name="phone" value="{{ old('phone') }}"></label>

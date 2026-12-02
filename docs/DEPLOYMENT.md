@@ -25,7 +25,9 @@ Configure:
 - `MIKROTIK_MANAGEMENT_NETWORKS` - restrict to your management network
 - `ROUTER_ALLOW_HTTP=false`
 - `ROUTER_TLS_VERIFY=true`
-- Paystack keys if using payments
+- Paystack keys, callback/webhook configuration, and walled-garden access to the portal/payment domains if using payments
+- `PORTAL_RECEIPT_LIFETIME_HOURS`, `PORTAL_CALLBACK_LIFETIME_HOURS`, and `PORTAL_ALLOWED_LOGIN_HOSTS` if selling packages from the public captive portal
+- Replace the portal URL/router public-ID placeholders in `public/hotspot/login.html` before uploading it to a router
 
 ### 2. Install Dependencies
 ```bash
@@ -67,6 +69,9 @@ Add to crontab:
 - [ ] Firewall rules limit outbound connections to router management IPs
 - [ ] Queue workers running
 - [ ] Scheduler configured
+- [ ] Paystack webhook secret configured and `charge.success` delivery verified
+- [ ] Public portal/Paystack domains allowed in the HotSpot walled garden (if portal sales are enabled)
+- [ ] Portal login-page placeholders replaced and `PORTAL_ALLOWED_LOGIN_HOSTS` reviewed
 - [ ] Strong admin password set
 - [ ] Regular backups configured
 - [ ] Audit logs monitored

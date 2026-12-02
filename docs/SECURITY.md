@@ -24,6 +24,10 @@
 - Paystack webhooks are verified with an HMAC-SHA512 signature over the raw body; requests are rejected when the webhook secret is unset
 - A successful verification only marks a transaction paid when the gateway amount and currency match the transaction exactly; mismatches stay pending, are logged, and are flagged in transaction metadata for review
 - Payment callbacks never reveal whether an arbitrary reference exists; signed-in users outside a purchase's router scope are sent through the same neutral response
+- Public portal receipts and status endpoints use expiring signed URLs; they are bearer links and must not be shared publicly
+- Public checkout is rate limited and only sells active plans mapped to an available (not disabled/archived) router
+- The signed Paystack callback ignores only gateway-owned `reference`/`trxref` parameters and verifies only a transaction linked to the signed purchase
+- Portal connect links accept only private/link-local hosts, the router's management host, or explicitly configured `PORTAL_ALLOWED_LOGIN_HOSTS`; voucher credentials are never auto-posted to an untrusted URL
 - Revenue reporting counts only vouchers with an `active` lifecycle status, not merely provisioned vouchers
 
 ## Audit & Logging

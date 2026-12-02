@@ -71,19 +71,35 @@ class PaystackService
                 'status' => TransactionStatus::Failed,
                 'failure_reason' => $exception->getMessage(),
             ]);
+            $this->revertPurchase($purchase, PurchaseStatus::Failed, $exception->getMessage());
 
             throw $exception;
         }
 
         $data = $response->json();
+        $data = is_array($data) ? $data : [];
+        $message = (string) ($data['message'] ?? 'Paystack initialization failed.');
 
         if ($response->successful() && ($data['status'] ?? false)) {
+            $authorizationUrl = (string) ($data['data']['authorization_url'] ?? '');
+
+            if ($authorizationUrl === '') {
+                $transaction->update([
+                    'status' => TransactionStatus::Failed,
+                    'failure_reason' => 'Paystack did not return an authorization URL.',
+                    'gateway_response' => $data,
+                ]);
+                $this->revertPurchase($purchase, PurchaseStatus::Failed, 'Paystack did not return an authorization URL.');
+
+                throw new \RuntimeException('Paystack did not return an authorization URL.');
+            }
+
             $transaction->update([
                 'gateway_response' => $data,
             ]);
 
             return [
-                'authorization_url' => $data['data']['authorization_url'] ?? null,
+                'authorization_url' => $authorizationUrl,
                 'access_code' => $data['data']['access_code'] ?? null,
                 'reference' => $reference,
                 'transaction_id' => $transaction->id,
@@ -92,11 +108,12 @@ class PaystackService
 
         $transaction->update([
             'status' => TransactionStatus::Failed,
-            'failure_reason' => $data['message'] ?? 'Initialization failed',
+            'failure_reason' => $message,
             'gateway_response' => $data,
         ]);
+        $this->revertPurchase($purchase, PurchaseStatus::Failed, $message);
 
-        throw new \Exception($data['message'] ?? 'Paystack initialization failed');
+        throw new \RuntimeException($message);
     }
 
     public function verify(string $reference): array

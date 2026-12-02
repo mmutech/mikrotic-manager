@@ -24,6 +24,21 @@ return [
         'subscriber_subscription_type' => env('MMUTECH_SEED_SUBSCRIPTION_TYPE', 'monthly'),
     ],
 
+    'portal' => [
+        // Signed receipt/status links are bearer-style links. Keep them long
+        // enough for a buyer to finish payment and reconnect, but not forever.
+        'receipt_lifetime_hours' => (int) env('PORTAL_RECEIPT_LIFETIME_HOURS', 24),
+        'callback_lifetime_hours' => (int) env('PORTAL_CALLBACK_LIFETIME_HOURS', 2),
+
+        // Optional comma-separated hostnames/IPs for the RouterOS HotSpot
+        // login page. When blank, private/link-local hosts and the router's
+        // configured management host are accepted.
+        'allowed_login_hosts' => array_values(array_filter(array_map(
+            static fn (string $host): string => strtolower(trim($host)),
+            explode(',', (string) env('PORTAL_ALLOWED_LOGIN_HOSTS', '')),
+        ))),
+    ],
+
     'subscription' => [
         'currency' => env('MMUTECH_SUBSCRIPTION_CURRENCY', 'NGN'),
         'prices' => [

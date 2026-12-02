@@ -324,8 +324,47 @@
     <p class="help">
         Need a voucher? Please ask the staff at this location.
         <br><br>
-        <a href="https://example.com/portal/ROUTER_PUBLIC_ID" style="color:#1d4ed8;font-weight:700;text-decoration:none">Buy Wi-Fi package online</a>
+        <a id="buy-package-link"
+           href="#"
+           style="display:none;color:#1d4ed8;font-weight:700;text-decoration:none">
+            Buy Wi-Fi package online
+        </a>
     </p>
+
+    <script>
+        /*
+         * Set these two values before uploading this template to a router:
+         *   NETPILOT_PORTAL_URL      example: https://portal.example.net
+         *   NETPILOT_ROUTER_PUBLIC_ID  the router's public ID in NetPilot
+         *
+         * The link carries the RouterOS login URL so the receipt page can
+         * offer a "Connect to Wi-Fi" return link. The backend only accepts
+         * private/link-local hosts or hosts listed in
+         * PORTAL_ALLOWED_LOGIN_HOSTS.
+         */
+        (function () {
+            const portalBaseUrl = '__NETPILOT_PORTAL_URL__';
+            const routerPublicId = '__NETPILOT_ROUTER_PUBLIC_ID__';
+
+            if (
+                portalBaseUrl.indexOf('__NETPILOT_') !== -1 ||
+                routerPublicId.indexOf('__NETPILOT_') !== -1
+            ) {
+                return;
+            }
+
+            const link = document.getElementById('buy-package-link');
+            const params = new URLSearchParams({
+                login_url: '$(link-login-only)',
+                orig_url: '$(link-orig)'
+            });
+
+            link.href = portalBaseUrl.replace(/\/+$/, '') +
+                '/portal/' + encodeURIComponent(routerPublicId) +
+                '?' + params.toString();
+            link.style.display = 'inline';
+        })();
+    </script>
 
 </main>
 

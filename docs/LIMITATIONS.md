@@ -1,7 +1,8 @@
 # Limitations & Known Issues
 
 ## Current Feature Gaps
-- **Customer Portal**: The `customer` role/permission exists, but there is no separate self-service portal UI. Customer records are managed by staff.
+- **Guest purchase portal**: A public, router-scoped package purchase flow exists for captive-portal visitors. It creates/finds a customer by email, pays through Paystack, and shows a signed voucher receipt. There is still no authenticated customer account area, voucher self-service history, or automatic RouterOS credential auto-login; the receipt links back to the HotSpot login page and the visitor enters the voucher code.
+- **Portal deployment**: The HotSpot login page is a static RouterOS template. Each deployment must replace the portal URL/router public-ID placeholders in `public/hotspot/login.html`, upload the page, and add the portal/payment domains to the router walled garden.
 - **Notifications**: Mobile push notifications are implemented through Expo (subscription decisions, voucher job results, and router status changes). Email/SMS delivery is still not implemented, and the `notifications` table remains unused for those channels.
 - **Refunds**: `transactions.refund` permission exists; no refund workflow is implemented. Refunds must be handled directly in Paystack.
 - **Paystack Recurrence**: Renewal requests can be paid through Paystack and activate automatically, but there is no recurring card mandate or automatic renewal at expiry.
@@ -46,6 +47,6 @@
 2. Use Redis for queues/cache/sessions
 3. Configure `PAYSTACK_WEBHOOK_SECRET` and restrict webhook source IPs where supported
 4. Set up monitoring/alerting and log aggregation
-5. Add customer portal and email/SMS notification delivery
+5. Add email/SMS notification delivery, customer account history, and portal auto-login where router authentication method supports it
 6. Regular security audits, database backups, and WAF protection
 7. Implement 2FA for admin accounts (future enhancement)

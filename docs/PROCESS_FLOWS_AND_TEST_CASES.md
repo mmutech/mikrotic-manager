@@ -88,27 +88,36 @@ Revenue is calculated from vouchers whose lifecycle is `Active` only. It sums th
 
 The validity sync reads active RouterOS sessions and writes durable session and usage samples before marking first use. An `auto` activation voucher becomes `Active` on first use; a `manual` activation voucher records first use but waits for explicit activation. Expiry starts from the snapshot for `purchase` validity, from first use for `first_use` validity, and from activation for `activation` validity; `rolling` validity sets no fixed expiry. `Expired` wins over `Exhausted`, and `Exhausted` vouchers remain eligible for synchronization until RouterOS user removal succeeds.
 
-## 4. Purchase and Paystack payment
+## 4. Captive portal purchase and Paystack payment
 
 ```mermaid
 flowchart TD
-    A[Create purchase from customer, plan, router, quantity] --> B[Save pending purchase and calculate total]
-    B --> C[Initialize Paystack transaction]
-    C --> D{Gateway initialization succeeds?}
-    D -->|No| E[Mark transaction failed and return error]
-    D -->|Yes| F[Save gateway response and return checkout URL]
-    F --> G[Customer completes hosted checkout]
-    G --> H[Paystack callback or charge.success webhook]
-    H --> I{Webhook has configured secret and valid signature?}
-    I -->|Invalid supplied signature| J[Reject with 401]
-    I -->|Valid or signature check skipped| K[Verify reference with Paystack]
-    K --> L{Verified transaction status}
-    L -->|Success| M[Mark transaction success; mark purchase paid and fulfil vouchers]
-    L -->|Abandoned| N[Mark transaction abandoned]
-    L -->|Other gateway result| O[Mark transaction failed]
+    A[Visitor opens /portal/router] --> B{Plan active, router-scoped, and HotSpot-mapped?}
+    B -->|No| C[Reject/omit plan]
+    B -->|Yes| D[Visitor selects package and enters name/email/phone]
+    D --> E[Create/find customer; save pending purchase and total]
+    E --> F[Initialize Paystack transaction]
+    F --> G{Gateway initialization succeeds?}
+    G -->|No| H[Mark transaction failed; revert purchase to failed; show retry]
+    G -->|Yes| I[Save gateway response and redirect to hosted checkout]
+    I --> J[Customer completes or abandons hosted checkout]
+    J --> K[Paystack signed callback or charge.success webhook]
+    K --> L{Webhook has configured secret and valid signature?}
+    L -->|Invalid supplied signature| M[Reject with 401]
+    L -->|Valid or callback signature check| N[Verify reference with Paystack]
+    N --> O{Verified transaction status}
+    O -->|Success, amount/currency match| P[Mark transaction paid; mark purchase paid]
+    P --> Q[Generate missing vouchers idempotently; queue provisioning]
+    Q --> R[Signed receipt shows vouchers and provisioning state]
+    O -->|Abandoned| S[Mark transaction abandoned; cancel pending purchase; no vouchers]
+    O -->|Other failure or mismatch| T[Mark transaction failed or leave pending; revert pending purchase as appropriate]
 ```
 
-The payment path is implemented as services and callback/webhook endpoints. Subscription renewals and customer purchases both have customer-facing Paystack checkout. A verified purchase is marked fulfilled only after its vouchers are generated and queued for provisioning; failed fulfilment is recorded for a later callback retry. The webhook requires a configured secret and validates the Paystack signature. Callback verification errors are logged but not rethrown; if no matching transaction is found, the callback can still display a generic processed message.
+The public portal lists only active plans belonging to the selected router with a HotSpot profile mapping. Checkout creates a customer record if the email is new, saves a `pending_payment` purchase, and initializes Paystack outside the purchase transaction so failed gateway initialization leaves an auditable failed purchase/transaction rather than rolling the history away.
+
+Paystack appends `reference` and `trxref` to the callback URL, so the signed callback accepts those gateway-owned parameters while still validating the route signature. The callback only verifies a transaction linked to the signed purchase. A verified purchase is marked fulfilled only after its vouchers are generated and queued for provisioning; failed fulfilment is recorded for a later callback retry. The webhook requires a configured secret and validates the Paystack signature. Callback verification errors are logged but not rethrown; if no matching transaction is found, the callback can still display a generic processed message.
+
+The receipt is a signed, expiring page that shows every voucher in the purchase. It links back to the RouterOS HotSpot login URL only when that host is private/link-local, the router's management host, or listed in `PORTAL_ALLOWED_LOGIN_HOSTS`. Voucher credentials are never auto-posted to an untrusted URL.
 
 ## 5. Subscription renewal and administration
 
@@ -189,13 +198,18 @@ Use isolated database fixtures and fake queues/HTTP/router gateways where applic
 
 | ID | Scenario and steps | Expected result | Coverage |
 |---|---|---|---|
-| PAY-01 | Create a purchase and initialize checkout with a successful Paystack HTTP response. | Purchase remains pending; pending transaction contains the expected amount in minor units, reference, and checkout response. | Recommended; no payment test file found |
-| PAY-02 | Initialize checkout with a failed/non-success Paystack response. | Transaction is marked failed with gateway response/reason; initialization returns an error. | Recommended |
-| PAY-03 | Verify a known reference with gateway status `success`. | Transaction becomes successful with verification/payment timestamps; a purchase becomes fulfilled with vouchers queued for provisioning; a paid subscription is activated. | Existing: `PurchaseFulfillmentTest`, `SubscriptionPaymentFlowTest` |
-| PAY-04 | Verify references with `abandoned`, failed, and unknown local transaction outcomes. | Transaction state reflects the gateway result; unknown local reference does not create or alter a transaction. | Recommended |
-| PAY-05 | Send a webhook with a configured secret and invalid signature, then with a valid signature and `charge.success`. | Invalid signature receives 401 and performs no verification; valid event triggers server-side verification. | Recommended |
-| PAY-06 | Send the same successful webhook more than once. | Repeated delivery does not create duplicate vouchers or financial effects; fulfilment remains idempotent. | Existing: `PurchaseFulfillmentTest` |
-| PAY-07 | Return a verification error during the browser callback for a reference linked to a purchase. | Error is logged; callback must not report or display the payment as verified. | Recommended; currently logs the error but can display “Payment verified.” |
+| PAY-01 | Open the public portal for a router with active mapped and inactive/unmapped plans. | Only active, router-scoped plans with a HotSpot profile mapping are listed. | Existing: `PortalPurchaseFlowTest` |
+| PAY-02 | Submit a public checkout with a successful Paystack initialization response. | Pending purchase, customer, and pending transaction are saved with the expected amount; buyer redirects to the Paystack authorization URL. | Existing: `PortalPurchaseFlowTest` |
+| PAY-03 | Initialize public checkout with a failed/non-success Paystack response. | Transaction is marked failed; the pending purchase becomes failed with a payment failure reason; no vouchers are generated and the portal returns a retryable validation error. | Existing: `PortalPurchaseFlowTest` |
+| PAY-04 | Verify a known reference with gateway status `success`. | Transaction becomes successful with verification/payment timestamps; a purchase becomes fulfilled with vouchers queued for provisioning; a paid subscription is activated. | Existing: `PurchaseFulfillmentTest`, `SubscriptionPaymentFlowTest` |
+| PAY-05 | Verify references with `abandoned`, failed, and unknown local transaction outcomes. | Abandoned/failed gateway results update the transaction and revert only a still-pending purchase (cancelled/failed); unknown local reference does not create or alter a transaction. | Existing: `PortalPurchaseFlowTest` covers abandoned; broader cases recommended |
+| PAY-06 | Send a webhook with a configured secret and invalid signature, then with a valid signature and `charge.success`. | Invalid signature receives 401 and performs no verification; valid event triggers server-side verification. | Recommended |
+| PAY-07 | Send the same successful webhook more than once. | Repeated delivery does not create duplicate vouchers or financial effects; fulfilment remains idempotent. | Existing: `PurchaseFulfillmentTest` |
+| PAY-08 | Return a verification error during the browser callback for a reference linked to a purchase. | Error is logged; callback must not report or display the payment as verified. | Recommended; currently logs the error but can display “Payment verified.” |
+| PAY-09 | Follow a signed portal callback with Paystack-appended `reference` and `trxref` query parameters. | Signature validation accepts only those gateway-owned parameters; the purchase is verified and fulfilled. | Existing: `PortalPurchaseFlowTest` |
+| PAY-10 | Open a signed receipt for a fulfilled purchase with two provisioned vouchers and a trusted HotSpot login URL. | Receipt and status JSON expose every voucher, state `ready`, and the validated connect URL; unsigned access is forbidden. | Existing: `PortalPurchaseFlowTest` |
+| PAY-11 | Submit an untrusted external `hotspot_login_url` during checkout. | The URL is not stored or rendered as a connect link; the purchase still proceeds. | Existing: `PortalPurchaseFlowTest` |
+| PAY-12 | Attempt to open the public portal for a disabled or archived router. | Request returns 404 and no plans are sold. | Existing: `PortalPurchaseFlowTest` |
 
 ### Subscriptions
 
@@ -222,4 +236,4 @@ Use isolated database fixtures and fake queues/HTTP/router gateways where applic
 
 ## Current coverage snapshot
 
-The repository already has focused tests for authentication access, router visibility, plan/router scoping, voucher permissions, router-job state, subscription gating/service behavior, and subscription payment initialization/verification/webhooks. Actual router operations still need hardware-level regression testing. Run the existing suite with `php artisan test`; run a focused test file with `php artisan test --compact <path-to-test>`.
+The repository already has focused tests for authentication access, router visibility, plan/router scoping, voucher permissions, router-job state, subscription gating/service behavior, subscription payment initialization/verification/webhooks, and the public portal purchase flow (listing, checkout, failure rollback, signed callback, receipt, and voucher display). Actual router operations and browser/mobile end-to-end portal checkout still need hardware/device regression testing. Run the existing suite with `php artisan test`; run a focused test file with `php artisan test --compact <path-to-test>`.

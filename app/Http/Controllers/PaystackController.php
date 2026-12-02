@@ -7,6 +7,7 @@ use App\Services\Payments\PaystackService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\URL;
 
 class PaystackController extends Controller
 {
@@ -48,7 +49,9 @@ class PaystackController extends Controller
             $purchase = $transaction->purchase;
 
             if (($purchase->metadata['source'] ?? null) === 'portal') {
-                return redirect()->to(\Illuminate\Support\Facades\URL::temporarySignedRoute('portal.purchases.show', now()->addHours(2), [
+                return redirect()->to(URL::temporarySignedRoute('portal.purchases.show', now()->addHours(
+                    max(1, (int) config('mmutech.portal.receipt_lifetime_hours', 24)),
+                ), [
                     'purchase' => $purchase->public_id,
                 ]));
             }

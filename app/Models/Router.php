@@ -186,6 +186,16 @@ class Router extends Model
         return $this->status === RouterStatus::Online;
     }
 
+    /**
+     * Disabled and archived routers must never sell new portal packages.
+     * An offline/pending router may still sell packages if it is the hotspot
+     * serving the visitor, but provisioning remains queued until it recovers.
+     */
+    public function isPortalAvailable(): bool
+    {
+        return ! in_array($this->status, [RouterStatus::Disabled, RouterStatus::Archived], true);
+    }
+
     public function isMonitoring(): bool
     {
         return $this->monitoring_enabled

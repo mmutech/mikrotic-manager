@@ -13,7 +13,7 @@ For deployment and infrastructure, see [DEPLOYMENT.md](DEPLOYMENT.md). For route
 | `sales-agent` | Sell/print vouchers, view assigned router voucher operations | Gated by active router subscription; no admin overview/report revenue endpoint |
 | `support` | Support and read-oriented operational tasks | Not subscription-gated |
 | `finance` | Financial/reporting related access where permitted | Not subscription-gated |
-| `customer` | Role exists for future/record purposes | No separate self-service portal UI |
+| `customer` | Role exists for record/account purposes | Guests can buy packages from the public captive-portal URL without signing in |
 
 Operational pages require authentication, active account, and where applicable an active router subscription.
 
@@ -34,6 +34,7 @@ Operational pages require authentication, active account, and where applicable a
    - `MIKROTIK_MANAGEMENT_NETWORKS` for private router management CIDRs
    - `ROUTER_TLS_VERIFY=true` in production
    - Paystack keys/secrets if payments are used
+   - `PORTAL_RECEIPT_LIFETIME_HOURS`, `PORTAL_CALLBACK_LIFETIME_HOURS`, and `PORTAL_ALLOWED_LOGIN_HOSTS` for public captive-portal purchases
 3. Install dependencies and build assets:
    ```powershell
    composer install
@@ -219,6 +220,40 @@ Voucher lists default to **Pending & Available**. API lifecycle filter accepts c
 - Amount/currency mismatch leaves transaction pending and logs a verification error.
 - Successful verified payments activate/fulfill according to transaction type.
 
+### 7.4 Public captive-portal package purchases
+
+Visitors can buy a plan from the public portal without an account. The portal lists only active, router-scoped plans that have a RouterOS HotSpot profile mapping.
+
+1. Configure the router, plan, and mapping:
+   - The router must not be `disabled` or `archived`.
+   - The plan must be active and belong to that router.
+   - The plan must have a HotSpot profile mapping for that router.
+2. Enable Paystack and set `PAYSTACK_PUBLIC_KEY`, `PAYSTACK_SECRET_KEY`, and `PAYSTACK_WEBHOOK_SECRET`.
+3. Set `APP_URL` to the public HTTPS URL of NetPilot and add the public portal/Paystack domains to the router's HotSpot walled garden.
+4. Configure the captive portal login page:
+   - Edit `public/hotspot/login.html`.
+   - Replace `__NETPILOT_PORTAL_URL__` with the public NetPilot base URL, for example `https://portal.example.net`.
+   - Replace `__NETPILOT_ROUTER_PUBLIC_ID__` with the router's public ID.
+   - Upload the edited page to the router.
+   - If the hotspot login host is not a private/link-local address or the router's management host, add it to `PORTAL_ALLOWED_LOGIN_HOSTS`.
+5. Buyer flow:
+   - The visitor selects a package and enters name, email, optional phone, and quantity.
+   - NetPilot creates a `pending_payment` purchase and a pending Paystack transaction, then redirects to Paystack.
+   - After payment, Paystack returns to a signed public callback. The callback verifies the gateway amount/currency, marks the purchase paid, generates the voucher(s), and queues provisioning.
+   - The signed receipt page shows every voucher code/password, provisioning state, and a **Connect to Wi-Fi** link when the login URL is trusted.
+6. Failure flow:
+   - An abandoned or failed payment marks the transaction abandoned/failed and the purchase cancelled/failed.
+   - No vouchers are generated for a failed payment.
+   - The buyer can return to the portal and try again. The failed purchase remains visible for staff review.
+7. Provisioning:
+   - A paid purchase is `fulfilled` once vouchers are generated, but vouchers are only usable after the `ProvisionVoucherJob` succeeds.
+   - The receipt page refreshes automatically while provisioning. If provisioning fails, the receipt shows `provisioning_failed` and the purchase reference for support.
+8. Support checks:
+   - Use the purchase reference shown on the receipt to find the purchase in **Purchases**.
+   - Check the Paystack transaction, purchase metadata (`payment_failure_reason`, `fulfillment_error`), voucher provisioning error, and queue worker health.
+
+Signed receipt and status links are bearer links. Do not post them publicly; they expire after `PORTAL_RECEIPT_LIFETIME_HOURS` (24 hours by default). The callback signature is valid for `PORTAL_CALLBACK_LIFETIME_HOURS` (2 hours by default).
+
 ## 8. Reports and dashboard
 
 - Admin dashboard shows router/voucher/revenue overview for authorized scope.
@@ -255,6 +290,10 @@ Set API base URL in `mobile/.env` (`EXPO_PUBLIC_API_URL`). Android emulator uses
 | Captive portal profile failed | Job verification message, profile exists, RouterOS permissions | Re-discover settings, confirm profile name/methods/cookie lifetime, retry; use generated terminal commands for manual check |
 | Voucher not provisioned | Job status, router reachability, plan/profile mapping | Check router jobs and voucher provisioning errors; retry after fixing router |
 | Payment verified but not fulfilled | Amount/currency mismatch, webhook/callback logs, transaction status | Check `paystack.verify.payment_mismatch` logs and transaction metadata; verify Paystack keys/secrets |
+| Public portal link not shown | Placeholder values not replaced, router disabled/archived, no active mapped plans | Edit `public/hotspot/login.html`, confirm router status/plan mapping, re-upload the page |
+| Portal callback returns 403 | Signed callback expired or signature parameters were altered | Check `PORTAL_CALLBACK_LIFETIME_HOURS`, `APP_URL`, trusted hosts/proxy config, and callback logs |
+| Receipt shows `provisioning_failed` | Router unreachable, HotSpot profile missing, voucher job failure | Check queue worker, router job/voucher provisioning error, then retry provisioning |
+| Connect button missing after payment | HotSpot login URL was rejected by `PORTAL_ALLOWED_LOGIN_HOSTS` or not passed from the login page | Add the host to `PORTAL_ALLOWED_LOGIN_HOSTS`; otherwise the voucher still works when entered manually |
 | User cannot access operational page | Role, active account, router assignment, subscription | Check role/permissions, subscription status for router, account status |
 
 ## 11. Safe change checklist

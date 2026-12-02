@@ -10,6 +10,7 @@ NetPilot is a Laravel application for managing MikroTik RouterOS 7 routers, hots
 - **Router configuration**: LAN bridge, DHCP/NAT/firewall, HotSpot server, and captive portal HotSpot server profile settings (DNS name, login methods, cookie lifetime).
 - **Voucher operations**: generate, provision, sync, print, and track voucher lifecycle (`Pending`, `Available`, `Active`, `Exhausted`, `Expired`, `Voided`).
 - **Plans and subscriptions**: router-scoped plans, subscription requests/payments/approvals, and role-based operational gating.
+- **Public captive-portal purchases**: guests can buy active, mapped plans through a router-scoped public portal, pay via Paystack, and receive a signed receipt with auto-generated vouchers and a validated HotSpot return link.
 - **Reporting**: admin overview and voucher/revenue reporting; revenue counts active vouchers.
 - **Security**: RBAC, policies, encrypted router credentials, audit logging, host allowlisting, Paystack verification checks, and API hardening.
 - **Mobile app**: Expo app for admin/network-admin/sales-agent workflows, including home dashboard, vouchers, routers, and account flows.
@@ -100,6 +101,7 @@ $env:DB_HOST='127.0.0.1'; $env:DB_PORT='3306'; $env:DB_DATABASE='mmutech_test'; 
 
 - Router-changing actions are queued and should be verified by read-back reports.
 - Captive portal profile configuration supports DNS name, login methods, and cookie lifetime on RouterOS HotSpot server profiles.
+- Public portal checkout creates a customer/purchase and returns a signed receipt; configure `PORTAL_*` values and replace the portal placeholders in `public/hotspot/login.html` before uploading it to a router.
 - Voucher revenue metrics count active vouchers only.
 - Do not commit secrets or `.env` files.
 
