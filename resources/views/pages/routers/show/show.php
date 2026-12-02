@@ -40,6 +40,8 @@ use Livewire\WithFileUploads;
 
 new #[Layout('layouts::app')] #[Title('Router')] class extends Component
 {
+    private const MAX_HOTSPOT_PORTAL_FILE_BYTES = 61439;
+
     use WithFileUploads;
 
     public Router $router;
@@ -138,6 +140,10 @@ new #[Layout('layouts::app')] #[Title('Router')] class extends Component
     public array $hotspotPortalLoginBy = ['http-chap', 'cookie'];
 
     public string $hotspotPortalCookieLifetime = HotspotServerProfileConfiguration::DEFAULT_COOKIE_LIFETIME;
+
+    public string $hotspotPortalFileName = 'login.html';
+
+    public string $hotspotPortalFileContents = '';
 
     /** @var array<int, array{name: string, dns_name: ?string, login_by: array<int, string>, http_cookie_lifetime: ?string}> */
     public array $hotspotPortalProfiles = [];
@@ -249,12 +255,52 @@ new #[Layout('layouts::app')] #[Title('Router')] class extends Component
         }
     }
 
+    public function updatedHotspotPortalFileName(): void
+    {
+        $validated = $this->validate([
+            'hotspotPortalFileName' => ['required', 'string', Rule::in(array_keys($this->hotspotPortalFiles()))],
+        ]);
+        $path = public_path('hotspot/'.$validated['hotspotPortalFileName']);
+
+        if (! is_file($path) || ! is_readable($path)) {
+            $this->hotspotPortalFileContents = '';
+            $this->addError('hotspotPortalFileName', 'The selected local HotSpot portal file is unavailable.');
+
+            return;
+        }
+
+        $contents = file_get_contents($path);
+
+        if (! is_string($contents)) {
+            $this->hotspotPortalFileContents = '';
+            $this->addError('hotspotPortalFileName', 'The selected local HotSpot portal file could not be read.');
+
+            return;
+        }
+
+        $this->hotspotPortalFileContents = $contents;
+        $this->resetErrorBag(['hotspotPortalFileName', 'hotspotPortalFileContents']);
+    }
+
     public function mount(Router $router): void
     {
         $this->authorize('view', $router);
 
         $this->router = $router;
         $this->new_api_username = $router->api_username;
+        $portalLoginPath = public_path('hotspot/login.html');
+
+        if (! is_file($portalLoginPath) || ! is_readable($portalLoginPath)) {
+            $this->addError('hotspotPortalFileName', 'The local login.html portal template is unavailable.');
+        } else {
+            $portalLoginContents = file_get_contents($portalLoginPath);
+
+            if (is_string($portalLoginContents)) {
+                $this->hotspotPortalFileContents = $portalLoginContents;
+            } else {
+                $this->addError('hotspotPortalFileName', 'The local login.html portal template could not be read.');
+            }
+        }
 
         $this->syncIdentityDerivedHotspotSettings();
 
@@ -1057,6 +1103,113 @@ new #[Layout('layouts::app')] #[Title('Router')] class extends Component
 
         $this->hotspotPortalCommands = HotspotServerProfileConfiguration::terminalCommands(
             $this->hotspotPortalProfileConfigurationFromValidated($validated),
+        );
+    }
+
+    public function saveHotspotPortalFile(
+        AuditLogger $audit,
+        CorrelationContext $correlation,
+    ): void {
+        $this->authorize('update', $this->router);
+
+        $validated = $this->validatedHotspotPortalFile();
+
+        if ($validated === null) {
+            return;
+        }
+
+        $path = public_path('hotspot/'.$validated['hotspotPortalFileName']);
+        $written = file_put_contents($path, $validated['hotspotPortalFileContents'], LOCK_EX);
+
+        if ($written !== strlen($validated['hotspotPortalFileContents'])) {
+            $this->addError('hotspotPortalFileContents', 'The local HotSpot portal file could not be saved completely.');
+
+            return;
+        }
+
+        $audit->record(
+            'router.hotspot_portal_file_saved',
+            $this->router,
+            metadata: [
+                'file_name' => $validated['hotspotPortalFileName'],
+                'size' => $written,
+                'sha256' => hash('sha256', $validated['hotspotPortalFileContents']),
+            ],
+            actor: auth()->user(),
+            correlationId: $correlation->id(),
+        );
+
+        $this->dispatchAlert('Portal file saved', $validated['hotspotPortalFileName'].' was saved to the application.');
+    }
+
+    public function pushHotspotPortalFile(
+        RouterGateway $gateway,
+        AuditLogger $audit,
+        CorrelationContext $correlation,
+    ): void {
+        $this->authorize('update', $this->router);
+
+        $validated = $this->validatedHotspotPortalFile();
+
+        if ($validated === null) {
+            return;
+        }
+
+        $fileName = 'hotspot/'.$validated['hotspotPortalFileName'];
+        $contents = $this->hotspotPortalFileContentsForRouter(
+            $validated['hotspotPortalFileName'],
+            $validated['hotspotPortalFileContents'],
+        );
+
+        if (strlen($contents) > self::MAX_HOTSPOT_PORTAL_FILE_BYTES) {
+            $this->addError(
+                'hotspotPortalFileContents',
+                "The portal file exceeds RouterOS's 61439-byte limit after router-specific values are inserted.",
+            );
+
+            return;
+        }
+
+        $correlationId = $correlation->id();
+
+        try {
+            $gateway->uploadHotspotPortalFile(
+                $this->router,
+                $fileName,
+                $contents,
+                $correlationId,
+            );
+        } catch (RouterProbeException $exception) {
+            $audit->record(
+                'router.hotspot_portal_file_push_failed',
+                $this->router,
+                metadata: [
+                    'file_name' => $fileName,
+                    'size' => strlen($contents),
+                ],
+                actor: auth()->user(),
+                correlationId: $correlationId,
+            );
+            $this->dispatchAlert('Portal file push failed', $exception->getMessage(), 'error');
+
+            return;
+        }
+
+        $audit->record(
+            'router.hotspot_portal_file_pushed',
+            $this->router,
+            metadata: [
+                'file_name' => $fileName,
+                'size' => strlen($contents),
+                'sha256' => hash('sha256', $contents),
+            ],
+            actor: auth()->user(),
+            correlationId: $correlationId,
+        );
+
+        $this->dispatchAlert(
+            'Portal file pushed',
+            $validated['hotspotPortalFileName'].' was uploaded to the router and verified.',
         );
     }
 
@@ -2220,6 +2373,61 @@ new #[Layout('layouts::app')] #[Title('Router')] class extends Component
         $this->dispatch('app-alert', title: $title, message: $message, type: $type);
     }
 
+    /**
+     * @return array{hotspotPortalFileName: string, hotspotPortalFileContents: string}|null
+     */
+    private function validatedHotspotPortalFile(): ?array
+    {
+        $validated = $this->validate([
+            'hotspotPortalFileName' => ['required', 'string', Rule::in(array_keys($this->hotspotPortalFiles()))],
+            'hotspotPortalFileContents' => ['required', 'string'],
+        ]);
+        $contents = $validated['hotspotPortalFileContents'];
+
+        if (str_contains($contents, "\0")) {
+            $this->addError('hotspotPortalFileContents', 'The portal file must contain text, not binary data.');
+
+            return null;
+        }
+
+        if (strlen($contents) > self::MAX_HOTSPOT_PORTAL_FILE_BYTES) {
+            $this->addError(
+                'hotspotPortalFileContents',
+                'RouterOS accepts HotSpot portal files up to '.self::MAX_HOTSPOT_PORTAL_FILE_BYTES.' bytes.',
+            );
+
+            return null;
+        }
+
+        return $validated;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function hotspotPortalFiles(): array
+    {
+        return [
+            'login.html' => 'Login page',
+            'alogin.html' => 'After-login page',
+            'logout.html' => 'Logout page',
+            'status.html' => 'Status page',
+        ];
+    }
+
+    private function hotspotPortalFileContentsForRouter(string $fileName, string $contents): string
+    {
+        if ($fileName !== 'login.html') {
+            return $contents;
+        }
+
+        return str_replace(
+            "'__NETPILOT_ROUTER_PUBLIC_ID__'",
+            json_encode((string) $this->router->public_id, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
+            $contents,
+        );
+    }
+
     public function render()
     {
         $user = auth()->user();
@@ -2286,6 +2494,7 @@ new #[Layout('layouts::app')] #[Title('Router')] class extends Component
         return $this->view([
             'canTest' => $user->can('test', $router),
             'canEdit' => $user->can('update', $router),
+            'hotspotPortalFiles' => $this->hotspotPortalFiles(),
             'canMonitor' => $user->can('manageMonitoring', $router),
             'canGrant' => $user->can('grantAccess', $router),
             'canRevoke' => $user->can('revokeAccess', $router),

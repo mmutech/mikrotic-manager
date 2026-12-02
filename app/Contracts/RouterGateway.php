@@ -210,6 +210,19 @@ interface RouterGateway
     ): void;
 
     /**
+     * Upload a captive portal HTML file into RouterOS's hotspot directory and
+     * verify it by reading the file back.
+     *
+     * @throws RouterProbeException
+     */
+    public function uploadHotspotPortalFile(
+        Router $router,
+        string $fileName,
+        string $contents,
+        string $correlationId,
+    ): void;
+
+    /**
      * Run an uploaded .rsc file through RouterOS import. Dry runs validate
      * syntax without changing configuration.
      *

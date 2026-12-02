@@ -1302,6 +1302,57 @@ class MikrotikRouterGatewayTest extends TestCase
             ->uploadConfigurationFile($router, 'restore.rsc', $contents, 'correlation-id');
     }
 
+    public function test_it_uploads_a_hotspot_portal_file_and_reads_it_back(): void
+    {
+        $router = new Router(['name' => 'Branch Router']);
+        $fileName = 'hotspot/login.html';
+        $contents = '<html><body>Welcome</body></html>';
+        $client = $this->createMock(Client::class);
+
+        $client->expects($this->once())
+            ->method('get')
+            ->with('/rest/file?name=hotspot%2Flogin.html')
+            ->willReturn([]);
+
+        $client->expects($this->once())
+            ->method('put')
+            ->with('/rest/file', ['name' => $fileName, 'contents' => $contents])
+            ->willReturn([]);
+
+        $client->expects($this->once())
+            ->method('post')
+            ->with('/rest/file/read', [
+                'file' => $fileName,
+                'chunk-size' => '32768',
+                'offset' => '0',
+            ])
+            ->willReturn([['data' => $contents]]);
+
+        $connections = $this->createMock(RouterConnectionFactory::class);
+        $connections->expects($this->once())->method('make')->with($router)->willReturn($client);
+        $recorder = $this->createMock(RouterApiRecorder::class);
+
+        (new MikrotikRouterGateway($connections, $recorder))
+            ->uploadHotspotPortalFile($router, $fileName, $contents, 'correlation-id');
+    }
+
+    public function test_it_rejects_hotspot_portal_files_outside_the_four_known_pages(): void
+    {
+        $gateway = new MikrotikRouterGateway(
+            $this->createMock(RouterConnectionFactory::class),
+            $this->createMock(RouterApiRecorder::class),
+        );
+
+        $this->expectException(RouterProbeException::class);
+
+        $gateway->uploadHotspotPortalFile(
+            new Router(['name' => 'Branch Router']),
+            'hotspot/../../login.html',
+            '<html></html>',
+            'correlation-id',
+        );
+    }
+
     public function test_it_dry_runs_an_uploaded_configuration_file(): void
     {
         $router = new Router(['name' => 'Branch Router']);

@@ -1060,6 +1060,67 @@
     @endif
 
     @if ($canEdit)
+        <section class="mm-card overflow-hidden" aria-labelledby="hotspot-files-heading">
+            <div class="border-b border-slate-200 px-5 py-4 sm:px-6">
+                <h2 id="hotspot-files-heading" class="text-base font-semibold text-slate-900">Captive portal HTML files</h2>
+                <p class="mt-1 text-sm text-slate-500">Edit the application's local HotSpot pages, save your changes, then push the selected file to this router.</p>
+            </div>
+
+            <div class="space-y-4 px-5 py-5 sm:px-6">
+                @error('hotspotPortalFileName') <p class="mm-error">{{ $message }}</p> @enderror
+                @error('hotspotPortalFileContents') <p class="mm-error">{{ $message }}</p> @enderror
+
+                <div>
+                    <label for="hotspotPortalFileName" class="mm-label">Portal file</label>
+                    <select id="hotspotPortalFileName" wire:model.live="hotspotPortalFileName" class="mm-input">
+                        @foreach ($hotspotPortalFiles as $fileName => $label)
+                            <option value="{{ $fileName }}">{{ $label }} ({{ $fileName }})</option>
+                        @endforeach
+                    </select>
+                </div>
+
+                <div>
+                    <label for="hotspotPortalFileContents" class="mm-label">HTML source</label>
+                    <textarea
+                        id="hotspotPortalFileContents"
+                        wire:model="hotspotPortalFileContents"
+                        rows="20"
+                        spellcheck="false"
+                        autocomplete="off"
+                        class="mm-input min-h-96 font-mono text-xs leading-5"
+                    ></textarea>
+                    <p class="mt-1 text-xs text-slate-500">Maximum 61,439 bytes. Saving updates the application's shared template; pushing uploads this editor content to the router's <span class="font-mono">hotspot/</span> directory and verifies it.</p>
+                    @if ($hotspotPortalFileName === 'login.html')
+                        <p class="mt-1 text-xs text-slate-500">When pushed, the purchase link uses <span class="font-mono">http://netpilot.com.ng/portal/</span> and this router's public ID.</p>
+                    @endif
+                </div>
+
+                <div class="flex flex-wrap justify-end gap-3">
+                    <button
+                        type="button"
+                        wire:click="saveHotspotPortalFile"
+                        wire:loading.attr="disabled"
+                        wire:target="saveHotspotPortalFile"
+                        class="mm-btn-secondary"
+                    >
+                        Save template
+                    </button>
+                    <button
+                        type="button"
+                        wire:click="pushHotspotPortalFile"
+                        wire:loading.attr="disabled"
+                        wire:target="pushHotspotPortalFile"
+                        class="mm-btn-primary"
+                    >
+                        <span wire:loading.remove wire:target="pushHotspotPortalFile">Push to router</span>
+                        <span wire:loading wire:target="pushHotspotPortalFile">Uploading…</span>
+                    </button>
+                </div>
+            </div>
+        </section>
+    @endif
+
+    @if ($canEdit)
         <section class="mm-card overflow-hidden" aria-labelledby="hotspot-profiles-heading">
             <div class="flex flex-col gap-3 border-b border-slate-200 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
                 <div>

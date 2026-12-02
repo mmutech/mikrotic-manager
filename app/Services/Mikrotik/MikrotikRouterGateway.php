@@ -11,6 +11,7 @@ use App\Services\RouterApiRecorder;
 use App\Services\RouterConnectionFactory;
 use App\Support\HotspotRateLimit;
 use App\Support\HotspotServerConfiguration;
+use App\Support\HotspotServerProfileConfiguration;
 use App\Support\Ipv4Cidr;
 use App\Support\RouterIdentity;
 use InvalidArgumentException;
@@ -54,6 +55,8 @@ class MikrotikRouterGateway implements RouterGateway
     private const MANAGED_NAT_COMMENT = 'MMUTech managed LAN masquerade';
 
     private const MAX_IMPORT_FILE_BYTES = 61439;
+
+    private const MAX_HOTSPOT_PORTAL_FILE_BYTES = 61439;
 
     private const FILE_READ_CHUNK_BYTES = 32768;
 
@@ -658,8 +661,8 @@ class MikrotikRouterGateway implements RouterGateway
 
     public function configureHotspotServerProfile(Router $router, array $configuration, string $correlationId): array
     {
-        $configuration = \App\Support\HotspotServerProfileConfiguration::normalize($configuration);
-        $desired = \App\Support\HotspotServerProfileConfiguration::desiredSettings($configuration);
+        $configuration = HotspotServerProfileConfiguration::normalize($configuration);
+        $desired = HotspotServerProfileConfiguration::desiredSettings($configuration);
         $client = $this->connections->make($router);
         $endpoint = '/rest/ip/hotspot/profile';
         $profiles = $this->getRows($client, $router, $endpoint, $correlationId);
@@ -1405,6 +1408,62 @@ class MikrotikRouterGateway implements RouterGateway
         if ($this->readRemoteFile($client, $router, $fileName, $correlationId) !== $contents) {
             throw RouterProbeException::configuration(
                 'RouterOS did not read back the uploaded .rsc file exactly as sent.'
+            );
+        }
+    }
+
+    public function uploadHotspotPortalFile(
+        Router $router,
+        string $fileName,
+        string $contents,
+        string $correlationId,
+    ): void {
+        if (! in_array($fileName, [
+            'hotspot/login.html',
+            'hotspot/alogin.html',
+            'hotspot/logout.html',
+            'hotspot/status.html',
+        ], true)) {
+            throw RouterProbeException::configuration('The HotSpot portal file name is invalid.');
+        }
+
+        if ($contents === '') {
+            throw RouterProbeException::configuration('The HotSpot portal file is empty.');
+        }
+
+        if (str_contains($contents, "\0")) {
+            throw RouterProbeException::configuration('The HotSpot portal file contains invalid binary data.');
+        }
+
+        if (strlen($contents) > self::MAX_HOTSPOT_PORTAL_FILE_BYTES) {
+            throw RouterProbeException::configuration(
+                'RouterOS accepts HotSpot portal files up to '.self::MAX_HOTSPOT_PORTAL_FILE_BYTES.' bytes.'
+            );
+        }
+
+        $client = $this->connections->make($router);
+
+        if ($this->fileExists($client, $router, $fileName, $correlationId)) {
+            $this->delete($client, $router, '/rest/file/'.rawurlencode($fileName), $correlationId);
+
+            if ($this->fileExists($client, $router, $fileName, $correlationId)) {
+                throw RouterProbeException::configuration(
+                    'The existing HotSpot portal file could not be removed before replacement.'
+                );
+            }
+        }
+
+        $this->put(
+            $client,
+            $router,
+            '/rest/file',
+            ['name' => $fileName, 'contents' => $contents],
+            $correlationId,
+        );
+
+        if ($this->readRemoteFile($client, $router, $fileName, $correlationId) !== $contents) {
+            throw RouterProbeException::configuration(
+                'RouterOS did not read back the HotSpot portal file exactly as sent.'
             );
         }
     }

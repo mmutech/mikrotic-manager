@@ -159,6 +159,16 @@ Safety notes:
 - It does not modify voucher user profiles or plan mappings.
 - Read-back verification is required before considering the change complete.
 
+### 5.5 Captive portal HTML files
+
+On the router detail page, use **Captive portal HTML files** to edit the local
+`login.html`, `alogin.html`, `logout.html`, and `status.html` templates. **Save
+template** updates the shared application copy. **Push to router** uploads the
+selected editor content to that router's `hotspot/` directory and reads it back
+to verify the upload. Only these four portal filenames can be pushed, and each
+file is limited to 61,439 bytes. When pushing `login.html`, the app fills its
+purchase link with `http://netpilot.com.ng/portal/` and that router's public ID.
+
 ## 6. Plans and vouchers
 
 ### 6.1 Create plans
@@ -231,10 +241,8 @@ Visitors can buy a plan from the public portal without an account. The portal li
 2. Enable Paystack and set `PAYSTACK_PUBLIC_KEY`, `PAYSTACK_SECRET_KEY`, and `PAYSTACK_WEBHOOK_SECRET`.
 3. Set `APP_URL` to the public HTTPS URL of NetPilot and add the public portal/Paystack domains to the router's HotSpot walled garden.
 4. Configure the captive portal login page:
-   - Edit `public/hotspot/login.html`.
-   - Replace `__NETPILOT_PORTAL_URL__` with the public NetPilot base URL, for example `https://portal.example.net`.
-   - Replace `__NETPILOT_ROUTER_PUBLIC_ID__` with the router's public ID.
-   - Upload the edited page to the router.
+   - In the router detail page, use **Captive portal HTML files**, select `login.html`, and click **Push to router**.
+   - The app fills in that router's public ID; the purchase link uses `http://netpilot.com.ng/portal/`.
    - If the hotspot login host is not a private/link-local address or the router's management host, add it to `PORTAL_ALLOWED_LOGIN_HOSTS`.
 5. Buyer flow:
    - The visitor selects a package and enters name, email, optional phone, and quantity.
