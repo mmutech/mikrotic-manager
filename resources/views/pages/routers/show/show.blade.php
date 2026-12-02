@@ -1060,6 +1060,53 @@
     @endif
 
     @if ($canEdit)
+        <section class="mm-card overflow-hidden" aria-labelledby="hotspot-purchase-access-heading">
+            <div class="flex flex-col gap-3 border-b border-slate-200 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+                <div>
+                    <h2 id="hotspot-purchase-access-heading" class="text-base font-semibold text-slate-900">Guest plan and checkout access</h2>
+                    <p class="mt-1 max-w-3xl text-sm text-slate-500">
+                        Allow unauthenticated guests to reach the portal and hosted checkout domains over TCP ports
+                        80 and 443. This does not enable general internet access. Existing blocking rules are left
+                        unchanged and reported.
+                    </p>
+                </div>
+            </div>
+            <div class="space-y-4 px-5 py-5 sm:px-6">
+                <div>
+                    <label for="hotspotPurchaseAdditionalDomains" class="mm-label">Additional domains</label>
+                    <textarea
+                        id="hotspotPurchaseAdditionalDomains"
+                        wire:model="hotspotPurchaseAdditionalDomains"
+                        rows="3"
+                        maxlength="{{ \App\Support\HotspotPurchaseWalledGarden::MAX_INPUT_BYTES }}"
+                        placeholder="billing.example.com&#10;checkout.example.com"
+                        class="mm-input"
+                    ></textarea>
+                    <p class="mt-1 text-xs text-slate-500">
+                        Enter up to {{ \App\Support\HotspotPurchaseWalledGarden::MAX_ADDITIONAL_HOSTS }} domain names,
+                        one per line or comma-separated. The portal and Paystack checkout domains are always included.
+                        Enter hostnames only, without a scheme, path, wildcard, or IP address.
+                    </p>
+                    @error('hotspotPurchaseAdditionalDomains') <p class="mm-error">{{ $message }}</p> @enderror
+                </div>
+                <div class="flex justify-end">
+                    <button
+                        type="button"
+                        wire:click="allowHotspotPurchaseAccess"
+                        wire:loading.attr="disabled"
+                        wire:target="allowHotspotPurchaseAccess"
+                        @disabled($pendingJob !== null)
+                        class="mm-btn-secondary"
+                    >
+                        <span wire:loading.remove wire:target="allowHotspotPurchaseAccess">Enable guest access</span>
+                        <span wire:loading wire:target="allowHotspotPurchaseAccess">Updating router…</span>
+                    </button>
+                </div>
+            </div>
+        </section>
+    @endif
+
+    @if ($canEdit)
         <section class="mm-card overflow-hidden" aria-labelledby="hotspot-files-heading">
             <div class="border-b border-slate-200 px-5 py-4 sm:px-6">
                 <h2 id="hotspot-files-heading" class="text-base font-semibold text-slate-900">Captive portal HTML files</h2>

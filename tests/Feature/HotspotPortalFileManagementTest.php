@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Contracts\RouterGateway;
+use App\Exceptions\RouterProbeException;
 use App\Models\Router;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -62,5 +63,78 @@ class HotspotPortalFileManagementTest extends TestCase
             ->set('hotspotPortalFileName', '../.env')
             ->call('pushHotspotPortalFile')
             ->assertHasErrors(['hotspotPortalFileName']);
+    }
+
+    public function test_it_configures_and_audits_guest_purchase_access(): void
+    {
+        $user = User::factory()->create();
+        $user->assignRole('super-admin');
+        $router = Router::factory()->create();
+
+        $gateway = $this->createMock(RouterGateway::class);
+        $gateway->expects($this->once())
+            ->method('configureHotspotPurchaseWalledGarden')
+            ->with($router, $this->isType('string'), ['billing.example.com'])
+            ->willReturn([
+                'portal' => ['status' => 'passed', 'message' => 'Portal access verified.'],
+            ]);
+        $this->app->instance(RouterGateway::class, $gateway);
+
+        $this->actingAs($user);
+
+        Livewire::test('pages::routers.show', ['router' => $router])
+            ->set('hotspotPurchaseAdditionalDomains', 'billing.example.com')
+            ->call('allowHotspotPurchaseAccess')
+            ->assertHasNoErrors()
+            ->assertDispatched('app-alert');
+
+        $this->assertDatabaseHas('audit_logs', [
+            'auditable_id' => $router->getKey(),
+            'action' => 'router.hotspot_purchase_walled_garden_configured',
+        ]);
+    }
+
+    public function test_it_surfaces_and_audits_a_walled_garden_conflict(): void
+    {
+        $user = User::factory()->create();
+        $user->assignRole('super-admin');
+        $router = Router::factory()->create();
+
+        $gateway = $this->createMock(RouterGateway::class);
+        $gateway->expects($this->once())
+            ->method('configureHotspotPurchaseWalledGarden')
+            ->with($router, $this->isType('string'), [])
+            ->willThrowException(RouterProbeException::configuration('An existing rule blocks checkout.'));
+        $this->app->instance(RouterGateway::class, $gateway);
+
+        $this->actingAs($user);
+
+        Livewire::test('pages::routers.show', ['router' => $router])
+            ->call('allowHotspotPurchaseAccess')
+            ->assertHasNoErrors()
+            ->assertDispatched('app-alert', title: 'Purchase access not enabled', type: 'error');
+
+        $this->assertDatabaseHas('audit_logs', [
+            'auditable_id' => $router->getKey(),
+            'action' => 'router.hotspot_purchase_walled_garden_failed',
+        ]);
+    }
+
+    public function test_it_rejects_urls_in_additional_guest_access_domains(): void
+    {
+        $user = User::factory()->create();
+        $user->assignRole('super-admin');
+        $router = Router::factory()->create();
+
+        $gateway = $this->createMock(RouterGateway::class);
+        $gateway->expects($this->never())->method('configureHotspotPurchaseWalledGarden');
+        $this->app->instance(RouterGateway::class, $gateway);
+
+        $this->actingAs($user);
+
+        Livewire::test('pages::routers.show', ['router' => $router])
+            ->set('hotspotPurchaseAdditionalDomains', 'https://billing.example.com/checkout')
+            ->call('allowHotspotPurchaseAccess')
+            ->assertHasErrors(['hotspotPurchaseAdditionalDomains']);
     }
 }

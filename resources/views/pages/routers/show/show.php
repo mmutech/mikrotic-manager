@@ -23,6 +23,7 @@ use App\Services\Mikrotik\MikrotikRouterConfigurator;
 use App\Services\RouterJobService;
 use App\Services\RouterRegistryService;
 use App\Support\CorrelationContext;
+use App\Support\HotspotPurchaseWalledGarden;
 use App\Support\HotspotRateLimit;
 use App\Support\HotspotServerConfiguration;
 use App\Support\HotspotServerProfileConfiguration;
@@ -144,6 +145,8 @@ new #[Layout('layouts::app')] #[Title('Router')] class extends Component
     public string $hotspotPortalFileName = 'login.html';
 
     public string $hotspotPortalFileContents = '';
+
+    public string $hotspotPurchaseAdditionalDomains = '';
 
     /** @var array<int, array{name: string, dns_name: ?string, login_by: array<int, string>, http_cookie_lifetime: ?string}> */
     public array $hotspotPortalProfiles = [];
@@ -1210,6 +1213,82 @@ new #[Layout('layouts::app')] #[Title('Router')] class extends Component
         $this->dispatchAlert(
             'Portal file pushed',
             $validated['hotspotPortalFileName'].' was uploaded to the router and verified.',
+        );
+    }
+
+    public function allowHotspotPurchaseAccess(
+        RouterGateway $gateway,
+        AuditLogger $audit,
+        CorrelationContext $correlation,
+    ): void {
+        $this->authorize('update', $this->router);
+
+        if ($this->routerHasPendingJob()) {
+            $this->dispatchAlert(
+                'Purchase access not changed',
+                'Wait for the current router operation to finish, then try again.',
+                'error',
+            );
+
+            return;
+        }
+
+        $this->resetErrorBag('hotspotPurchaseAdditionalDomains');
+
+        try {
+            $additionalHosts = HotspotPurchaseWalledGarden::parseAdditionalHosts(
+                $this->hotspotPurchaseAdditionalDomains,
+            );
+        } catch (InvalidArgumentException $exception) {
+            $this->addError('hotspotPurchaseAdditionalDomains', $exception->getMessage());
+
+            return;
+        }
+
+        $hosts = HotspotPurchaseWalledGarden::hostsIncludingDefaults($additionalHosts);
+        $correlationId = $correlation->id();
+
+        try {
+            $checks = $gateway->configureHotspotPurchaseWalledGarden(
+                $this->router,
+                $correlationId,
+                $additionalHosts,
+            );
+        } catch (RouterProbeException $exception) {
+            $audit->record(
+                'router.hotspot_purchase_walled_garden_failed',
+                $this->router,
+                metadata: [
+                    'hosts' => $hosts,
+                    'ports' => HotspotPurchaseWalledGarden::PORTS,
+                    'protocol' => HotspotPurchaseWalledGarden::PROTOCOL,
+                    'error' => $exception->getMessage(),
+                ],
+                actor: auth()->user(),
+                correlationId: $correlationId,
+            );
+
+            $this->dispatchAlert('Purchase access not enabled', $exception->getMessage(), 'error');
+
+            return;
+        }
+
+        $audit->record(
+            'router.hotspot_purchase_walled_garden_configured',
+            $this->router,
+            metadata: [
+                'hosts' => $hosts,
+                'ports' => HotspotPurchaseWalledGarden::PORTS,
+                'protocol' => HotspotPurchaseWalledGarden::PROTOCOL,
+                'verification' => $checks,
+            ],
+            actor: auth()->user(),
+            correlationId: $correlationId,
+        );
+
+        $this->dispatchAlert(
+            'Purchase access enabled',
+            'Guests can now browse the portal and hosted checkout before signing in. Other internet access is unchanged.',
         );
     }
 

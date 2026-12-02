@@ -169,6 +169,18 @@ to verify the upload. Only these four portal filenames can be pushed, and each
 file is limited to 61,439 bytes. When pushing `login.html`, the app fills its
 purchase link with `http://netpilot.com.ng/portal/` and that router's public ID.
 
+### 5.6 Guest plan and checkout access
+
+On the router detail page, use **Enable guest access** to allow HotSpot guests
+to browse `netpilot.com.ng` and Paystack's hosted checkout at
+`checkout.paystack.com` before signing in. The router allows only TCP ports 80
+and 443 for these hosts; this does not provide general internet access. Existing
+rules are preserved. If an active rule may block one of these destinations,
+the app stops and reports the conflict for review rather than changing it. Add
+other checkout hostnames in **Additional domains**, separated by commas or
+entered one per line (up to 20). Enter hostnames only, without `https://`, paths,
+wildcards, or IP addresses.
+
 ## 6. Plans and vouchers
 
 ### 6.1 Create plans
@@ -239,7 +251,7 @@ Visitors can buy a plan from the public portal without an account. The portal li
    - The plan must be active and belong to that router.
    - The plan must have a HotSpot profile mapping for that router.
 2. Enable Paystack and set `PAYSTACK_PUBLIC_KEY`, `PAYSTACK_SECRET_KEY`, and `PAYSTACK_WEBHOOK_SECRET`.
-3. Set `APP_URL` to the public HTTPS URL of NetPilot and add the public portal/Paystack domains to the router's HotSpot walled garden.
+3. Set `APP_URL` to the public HTTPS URL of NetPilot. On the router detail page, use **Enable guest access** to allow the portal and hosted checkout before HotSpot login.
 4. Configure the captive portal login page:
    - In the router detail page, use **Captive portal HTML files**, select `login.html`, and click **Push to router**.
    - The app fills in that router's public ID; the purchase link uses `http://netpilot.com.ng/portal/`.

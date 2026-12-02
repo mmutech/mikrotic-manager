@@ -8,6 +8,7 @@ use App\Services\Mikrotik\DetailedMikrotikClient;
 use App\Services\Mikrotik\MikrotikRouterGateway;
 use App\Services\RouterApiRecorder;
 use App\Services\RouterConnectionFactory;
+use App\Support\HotspotPurchaseWalledGarden;
 use App\Support\HotspotServerConfiguration;
 use Mivo\MikrotikRos7\Client;
 use PHPUnit\Framework\TestCase;
@@ -1493,5 +1494,165 @@ class MikrotikRouterGatewayTest extends TestCase
         $this->assertSame([
             ['.id' => '*2', 'name' => 'unrelated'],
         ], $servers);
+    }
+
+    public function test_it_adds_and_verifies_only_the_missing_hotspot_purchase_rules(): void
+    {
+        $router = new Router(['name' => 'Branch Router']);
+        $existingRules = [
+            [
+                'action' => 'allow',
+                'dst-host' => 'netpilot.com.ng',
+                'dst-port' => '80,443',
+                'disabled' => 'false',
+            ],
+            [
+                'action' => 'allow',
+                'dst-host' => 'checkout.paystack.com',
+                'dst-port' => '80',
+                'disabled' => 'false',
+            ],
+        ];
+        $verifiedRules = [
+            ...$existingRules,
+            [
+                'action' => 'allow',
+                'dst-host' => 'checkout.paystack.com',
+                'dst-port' => '443',
+                'disabled' => 'false',
+            ],
+            [
+                'action' => 'allow',
+                'dst-host' => 'billing.example.com',
+                'dst-port' => '80,443',
+                'disabled' => 'false',
+            ],
+        ];
+        $createdRules = [];
+        $readCount = 0;
+        $client = $this->createMock(Client::class);
+        $client->expects($this->exactly(2))
+            ->method('get')
+            ->with(HotspotPurchaseWalledGarden::ENDPOINT)
+            ->willReturnCallback(function (string $endpoint) use (&$readCount, $existingRules, $verifiedRules): array {
+                $this->assertSame(HotspotPurchaseWalledGarden::ENDPOINT, $endpoint);
+                $readCount++;
+
+                return $readCount === 1 ? $existingRules : $verifiedRules;
+            });
+        $client->expects($this->exactly(2))
+            ->method('put')
+            ->willReturnCallback(function (string $endpoint, array $payload) use (&$createdRules): array {
+                $this->assertSame(HotspotPurchaseWalledGarden::ENDPOINT, $endpoint);
+                $this->assertSame('allow', $payload['action']);
+                $this->assertArrayNotHasKey('protocol', $payload);
+                $this->assertSame(HotspotPurchaseWalledGarden::COMMENT, $payload['comment']);
+                $createdRules[] = [
+                    'dst-host' => $payload['dst-host'],
+                    'dst-port' => $payload['dst-port'],
+                ];
+
+                return [];
+            });
+        $client->expects($this->never())->method('post');
+
+        $connections = $this->createMock(RouterConnectionFactory::class);
+        $connections->expects($this->once())->method('make')->with($router)->willReturn($client);
+
+        $recorder = $this->createMock(RouterApiRecorder::class);
+        $recorder->expects($this->exactly(4))->method('success');
+
+        $checks = (new MikrotikRouterGateway($connections, $recorder))
+            ->configureHotspotPurchaseWalledGarden($router, 'correlation-id', ['billing.example.com']);
+
+        $this->assertCount(6, $checks);
+        $this->assertSame([
+            ['dst-host' => 'checkout.paystack.com', 'dst-port' => '443'],
+            ['dst-host' => 'billing.example.com', 'dst-port' => '80,443'],
+        ], $createdRules);
+        $this->assertSame([], array_filter(
+            $checks,
+            static fn (array $check): bool => $check['status'] !== 'passed',
+        ));
+    }
+
+    public function test_it_preserves_existing_hotspot_purchase_allow_rules(): void
+    {
+        $router = new Router(['name' => 'Branch Router']);
+        $existingRules = array_map(
+            static fn (string $host): array => [
+                'action' => 'allow',
+                'dst-host' => $host,
+                'dst-port' => '80,443',
+                'disabled' => 'false',
+            ],
+            HotspotPurchaseWalledGarden::HOSTS,
+        );
+        $client = $this->createMock(Client::class);
+        $client->expects($this->exactly(2))
+            ->method('get')
+            ->with(HotspotPurchaseWalledGarden::ENDPOINT)
+            ->willReturn($existingRules);
+        $client->expects($this->never())->method('post');
+
+        $connections = $this->createMock(RouterConnectionFactory::class);
+        $connections->expects($this->once())->method('make')->with($router)->willReturn($client);
+
+        $recorder = $this->createMock(RouterApiRecorder::class);
+        $recorder->expects($this->exactly(2))->method('success');
+
+        $checks = (new MikrotikRouterGateway($connections, $recorder))
+            ->configureHotspotPurchaseWalledGarden($router, 'correlation-id');
+
+        $this->assertCount(4, $checks);
+        $this->assertSame([], array_filter(
+            $checks,
+            static fn (array $check): bool => $check['status'] !== 'passed',
+        ));
+    }
+
+    public function test_it_refuses_to_add_hotspot_purchase_rules_when_an_active_deny_rule_matches(): void
+    {
+        $router = new Router(['name' => 'Branch Router']);
+        $client = $this->createMock(Client::class);
+        $client->expects($this->once())
+            ->method('get')
+            ->with(HotspotPurchaseWalledGarden::ENDPOINT)
+            ->willReturn([[
+                'action' => 'deny',
+                'dst-host' => 'checkout.paystack.com',
+                'dst-port' => '80,443',
+                'disabled' => 'false',
+            ]]);
+        $client->expects($this->never())->method('post');
+
+        $connections = $this->createMock(RouterConnectionFactory::class);
+        $connections->expects($this->once())->method('make')->with($router)->willReturn($client);
+
+        $recorder = $this->createMock(RouterApiRecorder::class);
+        $recorder->expects($this->once())->method('success');
+
+        $this->expectException(RouterProbeException::class);
+        $this->expectExceptionMessage('checkout.paystack.com over TCP port 80');
+
+        (new MikrotikRouterGateway($connections, $recorder))
+            ->configureHotspotPurchaseWalledGarden($router, 'correlation-id');
+    }
+
+    public function test_it_rejects_invalid_additional_walled_garden_hosts_before_connecting(): void
+    {
+        $router = new Router(['name' => 'Branch Router']);
+        $connections = $this->createMock(RouterConnectionFactory::class);
+        $connections->expects($this->never())->method('make');
+
+        $this->expectException(RouterProbeException::class);
+        $this->expectExceptionMessage('Enter domain names only');
+
+        (new MikrotikRouterGateway($connections, $this->createMock(RouterApiRecorder::class)))
+            ->configureHotspotPurchaseWalledGarden(
+                $router,
+                'correlation-id',
+                ['https://billing.example.com/checkout'],
+            );
     }
 }

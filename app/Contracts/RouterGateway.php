@@ -139,6 +139,20 @@ interface RouterGateway
     public function enableHotspotCookieLogin(Router $router, string $correlationId): void;
 
     /**
+     * Allow the captive portal and hosted payment checkout before HotSpot login.
+     *
+     * @param  array<int, string>  $additionalHosts
+     * @return array<string, array{status: string, message: string}>
+     *
+     * @throws RouterProbeException
+     */
+    public function configureHotspotPurchaseWalledGarden(
+        Router $router,
+        string $correlationId,
+        array $additionalHosts = [],
+    ): array;
+
+    /**
      * Read router-level Hotspot user profiles.
      *
      * @return array<int, array{id: ?string, name: string, rate_limit: ?string, shared_users: string}>

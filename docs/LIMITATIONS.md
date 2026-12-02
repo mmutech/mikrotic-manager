@@ -2,7 +2,7 @@
 
 ## Current Feature Gaps
 - **Guest purchase portal**: A public, router-scoped package purchase flow exists for captive-portal visitors. It creates/finds a customer by email, pays through Paystack, and shows a signed voucher receipt. There is still no authenticated customer account area, voucher self-service history, or automatic RouterOS credential auto-login; the receipt links back to the HotSpot login page and the visitor enters the voucher code.
-- **Portal deployment**: The HotSpot login page is a static RouterOS template. Each deployment must replace the portal URL/router public-ID placeholders in `public/hotspot/login.html`, upload the page, and add the portal/payment domains to the router walled garden.
+- **Portal deployment**: HotSpot HTML files can be edited in the router detail page and pushed to RouterOS; pushing `login.html` inserts that router's public ID in the purchase link. The **Enable guest access** control configures and verifies pre-authentication access to `netpilot.com.ng`, `checkout.paystack.com`, and up to 20 additional administrator-specified domains on TCP ports 80 and 443.
 - **Notifications**: Mobile push notifications are implemented through Expo (subscription decisions, voucher job results, and router status changes). Email/SMS delivery is still not implemented, and the `notifications` table remains unused for those channels.
 - **Refunds**: `transactions.refund` permission exists; no refund workflow is implemented. Refunds must be handled directly in Paystack.
 - **Paystack Recurrence**: Renewal requests can be paid through Paystack and activate automatically, but there is no recurring card mandate or automatic renewal at expiry.

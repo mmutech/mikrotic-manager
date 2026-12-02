@@ -9,6 +9,7 @@ use App\Exceptions\RouterProbeException;
 use App\Models\Router;
 use App\Services\RouterApiRecorder;
 use App\Services\RouterConnectionFactory;
+use App\Support\HotspotPurchaseWalledGarden;
 use App\Support\HotspotRateLimit;
 use App\Support\HotspotServerConfiguration;
 use App\Support\HotspotServerProfileConfiguration;
@@ -1046,6 +1047,83 @@ class MikrotikRouterGateway implements RouterGateway
                 );
             }
         }
+    }
+
+    public function configureHotspotPurchaseWalledGarden(
+        Router $router,
+        string $correlationId,
+        array $additionalHosts = [],
+    ): array {
+        try {
+            $hosts = HotspotPurchaseWalledGarden::hostsIncludingDefaults($additionalHosts);
+        } catch (InvalidArgumentException $exception) {
+            throw RouterProbeException::configuration($exception->getMessage());
+        }
+
+        $client = $this->connections->make($router);
+        $endpoint = HotspotPurchaseWalledGarden::ENDPOINT;
+        $rules = $this->getRows($client, $router, $endpoint, $correlationId);
+
+        foreach ($hosts as $host) {
+            foreach (HotspotPurchaseWalledGarden::PORTS as $port) {
+                $rule = $this->firstMatchingHotspotWalledGardenRule($rules, $host, $port);
+
+                if ($rule !== null && strtolower($this->stringOrNull($rule['action'] ?? null) ?? '') !== 'allow') {
+                    $action = $this->stringOrNull($rule['action'] ?? null) ?? 'unknown';
+
+                    throw RouterProbeException::configuration(
+                        "An active HotSpot walled-garden rule may block {$host} over TCP port {$port} (action: {$action}). Review the router's existing rules before enabling purchase access."
+                    );
+                }
+            }
+        }
+
+        foreach ($hosts as $host) {
+            $missingPorts = [];
+
+            foreach (HotspotPurchaseWalledGarden::PORTS as $port) {
+                if ($this->firstMatchingHotspotWalledGardenRule($rules, $host, $port) === null) {
+                    $missingPorts[] = $port;
+                }
+            }
+
+            if ($missingPorts !== []) {
+                $this->put(
+                    $client,
+                    $router,
+                    $endpoint,
+                    [
+                        'action' => 'allow',
+                        'dst-host' => $host,
+                        'dst-port' => implode(',', $missingPorts),
+                        'comment' => HotspotPurchaseWalledGarden::COMMENT,
+                    ],
+                    $correlationId,
+                );
+            }
+        }
+
+        $verifiedRules = $this->getRows($client, $router, $endpoint, $correlationId);
+        $checks = [];
+
+        foreach ($hosts as $host) {
+            foreach (HotspotPurchaseWalledGarden::PORTS as $port) {
+                $rule = $this->firstMatchingHotspotWalledGardenRule($verifiedRules, $host, $port);
+                $passed = $rule !== null && strtolower($this->stringOrNull($rule['action'] ?? null) ?? '') === 'allow';
+                $checkName = 'host_'.str_replace('.', '_', $host).'_tcp_'.$port;
+                $message = "{$host} is allowed before authentication over TCP port {$port}.";
+
+                $checks[$checkName] = $this->check($passed, $message);
+
+                if (! $passed) {
+                    throw RouterProbeException::configuration(
+                        "RouterOS did not confirm pre-authentication access to {$host} over TCP port {$port}."
+                    );
+                }
+            }
+        }
+
+        return $checks;
     }
 
     public function hotspotUserProfiles(Router $router, string $correlationId): array
@@ -2341,6 +2419,85 @@ class MikrotikRouterGateway implements RouterGateway
             'status' => $passed ? 'passed' : 'failed',
             'message' => $message,
         ];
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $rules
+     * @return array<string, mixed>|null
+     */
+    private function firstMatchingHotspotWalledGardenRule(array $rules, string $host, int $port): ?array
+    {
+        foreach ($rules as $rule) {
+            if (
+                $this->routerOsBoolean($rule['disabled'] ?? false)
+                || ! $this->hotspotWalledGardenRuleMatchesHost($rule, $host)
+                || ! $this->hotspotWalledGardenRuleMatchesPort($rule, $port)
+            ) {
+                continue;
+            }
+
+            return $rule;
+        }
+
+        return null;
+    }
+
+    /** @param  array<string, mixed>  $rule */
+    private function hotspotWalledGardenRuleMatchesHost(array $rule, string $host): bool
+    {
+        $pattern = strtolower(trim($this->stringOrNull($rule['dst-host'] ?? null) ?? ''));
+        $host = strtolower($host);
+
+        if ($pattern === '' || $pattern === $host) {
+            return true;
+        }
+
+        if (str_starts_with($pattern, '*.')) {
+            $suffix = substr($pattern, 1);
+
+            return $host === substr($pattern, 2) || str_ends_with($host, $suffix);
+        }
+
+        return false;
+    }
+
+    /** @param  array<string, mixed>  $rule */
+    private function hotspotWalledGardenRuleMatchesPort(array $rule, int $port): bool
+    {
+        $destinationPorts = trim($this->stringOrNull($rule['dst-port'] ?? null) ?? '');
+
+        if ($destinationPorts === '') {
+            return true;
+        }
+
+        foreach (explode(',', $destinationPorts) as $range) {
+            $range = trim($range);
+
+            if (preg_match('/\A(\d+)-(\d+)\z/', $range, $matches) === 1) {
+                $start = (int) $matches[1];
+                $end = (int) $matches[2];
+
+                if ($start > $end) {
+                    return false;
+                }
+
+                if ($port >= $start && $port <= $end) {
+                    return true;
+                }
+
+                continue;
+            }
+
+            if (! ctype_digit($range)) {
+                return false;
+            }
+
+            if ((int) $range === $port) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
