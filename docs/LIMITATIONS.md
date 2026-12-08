@@ -9,6 +9,7 @@
 - **Reports Export**: Reports render on-screen with scoped metrics; CSV/PDF export is not implemented.
 - **Voucher Printing**: Web printing uses the browser print dialog; native printing requires a development build and a paired Bluetooth printer.
 - **Router Sessions**: `sessions.view`/`sessions.disconnect` permissions exist; live hotspot session management UI is not implemented.
+- **Router certificate installation**: NetPilot can generate a self-signed router certificate and the RouterOS paste block, but it does not install the certificate through the REST API. An administrator must paste the block into RouterOS, and RouterOS 7.16+ is required. Generated certificates are self-signed, so browsers warn until a publicly trusted certificate is installed with the CA process in `ROUTER_SETUP.md`.
 
 ## Subscription Model Limitations
 - `network-admin` and `sales-agent` roles are gated by subscriptions. Super-admin, support, finance, and customer roles are not gated.

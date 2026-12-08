@@ -1317,17 +1317,17 @@
 
     @if ($canEdit)
         <section
-            x-data="{ copied: false, async copyCommands() { try { await navigator.clipboard.writeText(this.$refs.routerSetupCommands.innerText); this.copied = true; window.setTimeout(() => this.copied = false, 2000); } catch { window.dispatchEvent(new CustomEvent('app-alert', { detail: { title: 'Copy failed', message: 'Clipboard unavailable. Select and copy the commands manually.', type: 'error' } })); } } }"
+            x-data="{ copied: false, async copyCommands() { try { await navigator.clipboard.writeText(this.$refs.routerCertificateCommands.innerText); this.copied = true; window.setTimeout(() => this.copied = false, 2000); } catch { window.dispatchEvent(new CustomEvent('app-alert', { detail: { title: 'Copy failed', message: 'Clipboard unavailable. Select and copy the commands manually.', type: 'error' } })); } } }"
             class="mm-card overflow-hidden"
             aria-labelledby="router-certificate-heading"
         >
             <div class="flex flex-col gap-3 border-b border-slate-200 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
                 <div>
-                    <h2 id="router-certificate-heading" class="text-base font-semibold text-slate-900">Production HTTPS and API user</h2>
-                    <p class="mt-1 text-sm text-slate-500">Run these commands in the RouterOS terminal, replacing each placeholder before pasting.</p>
+                    <h2 id="router-certificate-heading" class="text-base font-semibold text-slate-900">Router HTTPS certificate</h2>
+                    <p class="mt-1 text-sm text-slate-500">Generate a certificate for this router’s HotSpot DNS name and copy the RouterOS terminal commands.</p>
                 </div>
                 <div class="shrink-0">
-                    <button type="button" @click="copyCommands" class="mm-btn-secondary">
+                    <button type="button" @click="copyCommands" class="mm-btn-secondary" @disabled($certificateCommands === [])>
                         <span x-text="copied ? 'Copied' : 'Copy commands'"></span>
                     </button>
                 </div>
@@ -1335,18 +1335,15 @@
 
             <div class="space-y-4 px-5 py-5 sm:px-6">
                 <p class="text-sm leading-6 text-slate-600">
-                    Click Detect private IP and select the address NetPilot uses to reach the router.
-                    Replace <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-xs">ALLOWED_MANAGEMENT_CIDRS</code> with the source CIDRs allowed to use www-ssl (include the app server and any admin network that needs WebFig),
-                    <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-xs">MMUTECH_SERVER_CIDR</code> with the app server's source IP/CIDR as seen by the router,
-                    and <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-xs">UNIQUE_STRONG_PASSWORD</code> with a new unique password.
-                    The dedicated user is limited to REST API read/write access and the specified source network.
+                    NetPilot creates a new self-signed certificate and private key on demand. The key is shown only in this command block and is never stored by NetPilot.
+                    The DN comes from this HotSpot server profile; the certificate also includes the selected private IPv4 address and this router’s management host so the API connection can verify it.
                 </p>
 
                 <div class="flex flex-col gap-3 sm:flex-row sm:items-end">
                     <div class="flex-1">
-                        <label for="certificatePrivateIp" class="mm-label">Private IPv4 address for certificate</label>
+                        <label for="certificatePrivateIp" class="mm-label">Private IPv4 address for the certificate</label>
                         <select id="certificatePrivateIp" wire:model.live="certificatePrivateIp" class="mm-input">
-                            <option value="">Detect or select a private IP</option>
+                            <option value="">Select a private IP</option>
                             @foreach ($privateIpv4Addresses as $address)
                                 <option value="{{ $address['ip'] }}">
                                     {{ $address['ip'] }}{{ $address['interface'] ? ' · '.$address['interface'] : '' }}
@@ -1355,14 +1352,14 @@
                         </select>
                         @error('privateIpv4Addresses') <p class="mm-error">{{ $message }}</p> @enderror
                         @if ($privateIpv4DiscoveryComplete && $privateIpv4Addresses === [])
-                            <p class="mm-help">No enabled RFC 1918 IPv4 address was found. Enter the private management IP manually in the command before pasting.</p>
+                            <p class="mm-help">No enabled RFC 1918 IPv4 address was found. The certificate will use the DNS name and management host only.</p>
                         @elseif (! $privateIpv4DiscoveryComplete && ! $errors->has('privateIpv4Addresses'))
                             <p class="mm-help">RouterOS is queried only when you click Detect private IP.</p>
                         @elseif (count($privateIpv4Addresses) > 1 && $certificatePrivateIp === '')
                             <p class="mm-help">Multiple private IPs were found. Select the one NetPilot uses to reach this router.</p>
                         @endif
                     </div>
-                    <!-- <button
+                    <button
                         type="button"
                         wire:click="discoverPrivateIpv4Addresses"
                         wire:loading.attr="disabled"
@@ -1371,23 +1368,75 @@
                     >
                         <span wire:loading.remove wire:target="discoverPrivateIpv4Addresses">Detect private IP</span>
                         <span wire:loading wire:target="discoverPrivateIpv4Addresses">Detecting…</span>
-                    </button> -->
+                    </button>
                 </div>
 
-                <pre x-ref="routerSetupCommands" class="overflow-x-auto rounded-xl bg-slate-950 p-4 text-xs leading-6 text-slate-100">
-                    <code>
-        /certificate add name=router-cert common-name=192.168.88.1 key-size=2048 days-valid=3650
-        /certificate sign router-cert name=router-cert
-        /ip service set www-ssl certificate=router-cert address=192.168.2.70
-        /ip service enable www-ssl
-        /certificate print detail
-        <!-- /user group add name=mmutech-api policy=read,write,rest-api -->
-        <!-- /user add name=mmutech-api group=mmutech-api address=&lt;MMUTECH_SERVER_CIDR&gt; password="&lt;UNIQUE_STRONG_PASSWORD&gt;" -->
-                    </code>
-                </pre>
+                <div class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+                    <p class="text-sm font-medium text-slate-700">Certificate names</p>
+                    @if ($certificatePreviewAltNames === [])
+                        <p class="mt-1 text-sm text-slate-500">No DNS name or IP address is available yet. Discover the HotSpot settings or select a private IPv4 address.</p>
+                    @else
+                        <ul class="mt-2 flex flex-wrap gap-2">
+                            @foreach ($certificatePreviewAltNames as $altName)
+                                <li class="rounded-md bg-white px-2 py-1 font-mono text-xs text-slate-600 ring-1 ring-slate-200">{{ $altName }}</li>
+                            @endforeach
+                        </ul>
+                    @endif
+                </div>
+
+                <div class="flex flex-wrap items-center gap-3">
+                    <button
+                        type="button"
+                        wire:click="generateCertificateCommands"
+                        wire:loading.attr="disabled"
+                        wire:target="generateCertificateCommands"
+                        class="mm-btn-primary"
+                    >
+                        <span wire:loading.remove wire:target="generateCertificateCommands">Generate certificate commands</span>
+                        <span wire:loading wire:target="generateCertificateCommands">Generating…</span>
+                    </button>
+                    <p class="text-xs text-slate-500">Requires RouterOS 7.16 or newer for the single-command PEM import.</p>
+                </div>
+
+                @error('certificateCommands') <p class="mm-error">{{ $message }}</p> @enderror
+
+                @if ($certificateDetails !== null)
+                    <dl class="grid gap-4 rounded-xl border border-slate-200 px-4 py-4 text-sm sm:grid-cols-2">
+                        <div>
+                            <dt class="text-xs font-medium uppercase tracking-wide text-slate-500">Certificate</dt>
+                            <dd class="mt-1 break-all font-mono text-xs text-slate-700">{{ $certificateDetails['name'] }}</dd>
+                        </div>
+                        <div>
+                            <dt class="text-xs font-medium uppercase tracking-wide text-slate-500">Common name</dt>
+                            <dd class="mt-1 break-all font-mono text-xs text-slate-700">{{ $certificateDetails['common_name'] }}</dd>
+                        </div>
+                        <div>
+                            <dt class="text-xs font-medium uppercase tracking-wide text-slate-500">Valid until</dt>
+                            <dd class="mt-1 text-slate-700">{{ $certificateDetails['valid_to'] }}</dd>
+                        </div>
+                        <div>
+                            <dt class="text-xs font-medium uppercase tracking-wide text-slate-500">SHA-256 fingerprint</dt>
+                            <dd class="mt-1 break-all font-mono text-xs text-slate-700">{{ $certificateDetails['fingerprint'] }}</dd>
+                        </div>
+                        <div class="sm:col-span-2">
+                            <dt class="text-xs font-medium uppercase tracking-wide text-slate-500">Subject alternative names</dt>
+                            <dd class="mt-1 flex flex-wrap gap-2">
+                                @foreach ($certificateDetails['alt_names'] as $altName)
+                                    <span class="rounded-md bg-slate-100 px-2 py-1 font-mono text-xs text-slate-600">{{ $altName }}</span>
+                                @endforeach
+                            </dd>
+                        </div>
+                    </dl>
+                @endif
+
+                @if ($certificateCommands !== [])
+                    <pre x-ref="routerCertificateCommands" class="overflow-x-auto rounded-xl bg-slate-950 p-4 text-xs leading-6 text-slate-100"><code>{{ implode("\n", $certificateCommands) }}</code></pre>
+                @endif
 
                 <p class="text-xs leading-5 text-amber-800">
-                    The certificate generated by these commands is self-signed. For production, use a certificate trusted by the NetPilot host or install the issuing CA in its trust store; keep TLS verification enabled. Use the new username and password when registering or editing this router in NetPilot.
+                    Self-signed certificates are not trusted by browsers or by the NetPilot host until you install them explicitly.
+                    Browsers will warn visitors on the HTTPS HotSpot login page. For production, use a publicly trusted certificate for the HotSpot DNS name instead.
+                    Paste this block only into this router’s terminal: it contains the private key. The key is discarded when you leave or reload this page.
                 </p>
             </div>
         </section>
