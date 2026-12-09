@@ -17,7 +17,8 @@
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "package": "com.mmutech.netpilot"
     },
     "web": {
       "bundler": "metro",
@@ -48,6 +49,11 @@
           "bluetoothPermission": "NetPilot uses Bluetooth to print Wi-Fi vouchers on a thermal receipt printer."
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "8695da7e-1f00-406b-ad00-912d0e0087b4"
+      }
+    }
   }
 }
