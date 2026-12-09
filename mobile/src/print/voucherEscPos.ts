@@ -33,14 +33,14 @@ function writeVoucher(write: EscPosBuilder, voucher: Voucher, columns: number): 
     .align('center')
     .bold(true)
     .size(2, 1)
-    .line('NETVOUCH', encodeCodepage850)
+    .line(voucher.router_name ?? 'NETPILOT', encodeCodepage850)
     .size(1, 1)
     .bold(false)
     .line('WI-FI VOUCHER', encodeCodepage850)
     .dashedRule(columns);
 
   write
-    .wrapped(display(voucher.router_name, 'Router'), { columns }, encodeCodepage850)
+    // .wrapped(display(voucher.router_name, 'Router'), { columns }, encodeCodepage850)
     .wrapped(
       display(voucher.plan_name ?? voucher.hotspot_profile, 'Voucher'),
       { columns },
@@ -48,7 +48,7 @@ function writeVoucher(write: EscPosBuilder, voucher: Voucher, columns: number): 
     )
     .dashedRule(columns);
 
-  write.align('center').line('USERNAME', encodeCodepage850);
+  write.align('center').line('Voucher No.', encodeCodepage850);
 
   const largeColumns = Math.max(8, Math.floor(columns / 2));
   write.bold(true).size(2, 1);
@@ -59,16 +59,16 @@ function writeVoucher(write: EscPosBuilder, voucher: Voucher, columns: number): 
 
   write.size(1, 1).bold(false).dashedRule(columns);
 
-  write
-    .align('left')
-    .line(twoColumns('Plan', display(voucher.plan_name ?? voucher.hotspot_profile), columns), encodeCodepage850)
-    .line(twoColumns('Router', display(voucher.router_name), columns), encodeCodepage850);
+  // write
+  //   .align('left')
+  //   .line(twoColumns('Plan', display(voucher.plan_name ?? voucher.hotspot_profile), columns), encodeCodepage850)
+  //   .line(twoColumns('Router', display(voucher.router_name), columns), encodeCodepage850);
 
-  if (voucher.hotspot_profile) {
-    write.line(twoColumns('Profile', voucher.hotspot_profile, columns), encodeCodepage850);
-  }
+  // if (voucher.hotspot_profile) {
+  //   write.line(twoColumns('Profile', voucher.hotspot_profile, columns), encodeCodepage850);
+  // }
 
-  write.align('center').line('Connect with this username', encodeCodepage850).feed(1);
+  write.align('center').line('Connect with this voucher no.', encodeCodepage850).feed(1);
 }
 
 /**
@@ -93,5 +93,9 @@ export function buildVoucherEscPos(vouchers: Voucher[], paperWidth: PaperWidth =
     }
   });
 
-  return write.align('center').line('Thank you', encodeCodepage850).feedToTear().build();
+  // Feed just enough for the last line to clear the print head, then issue a
+  // full ESC/POS cut (GS V 0) so cutter-equipped printers detach the voucher
+  // immediately after "Thank you". Printers without a cutter ignore the
+  // command and simply stop at the last fed line.
+  return write.align('center').line('Thank you', encodeCodepage850).feed(4).raw(0x1d, 0x56, 0x00).build();
 }
