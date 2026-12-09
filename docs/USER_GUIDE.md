@@ -88,7 +88,7 @@ Follow [ROUTER_SETUP.md](ROUTER_SETUP.md) for the full network/TLS/RouterOS prer
 ### 4.1 Prepare RouterOS
 
 1. Ensure RouterOS v7 is reachable from the Laravel queue worker.
-2. Enable `www-ssl` and install a certificate whose SAN matches the router host. The router detail page's **Router HTTPS certificate** card can generate a self-signed certificate and copy the RouterOS commands (RouterOS 7.16+); use the CA process in [ROUTER_SETUP.md](ROUTER_SETUP.md) for a trusted production certificate.
+2. Enable `www-ssl` and install a certificate whose SAN matches the router host.
 3. Create a dedicated RouterOS API user with required policies.
 4. Restrict management access by firewall/source IP where possible.
 5. Confirm REST endpoint from app server:

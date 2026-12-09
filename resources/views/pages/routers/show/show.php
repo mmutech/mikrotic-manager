@@ -22,7 +22,6 @@ use App\Services\AuditLogger;
 use App\Services\Mikrotik\MikrotikRouterConfigurator;
 use App\Services\RouterJobService;
 use App\Services\RouterRegistryService;
-use App\Services\Routers\RouterCertificateService;
 use App\Support\CorrelationContext;
 use App\Support\HotspotPurchaseWalledGarden;
 use App\Support\HotspotRateLimit;
@@ -199,14 +198,6 @@ new #[Layout('layouts::app')] #[Title('Router')] class extends Component
 
     public bool $privateIpv4DiscoveryComplete = false;
 
-    /** @var array<int, string> */
-    #[Locked]
-    public array $certificateCommands = [];
-
-    /** @var array{name: string, common_name: string, fingerprint: string, alt_names: array<int, string>, valid_from: string, valid_to: string}|null */
-    #[Locked]
-    public ?array $certificateDetails = null;
-
     public function updatedBridgeName(): void
     {
         $this->selectedLanInterfaces = [];
@@ -265,17 +256,6 @@ new #[Layout('layouts::app')] #[Title('Router')] class extends Component
         ], true)) {
             $this->hotspotServerCommands = [];
         }
-
-        if (in_array($property, [
-            'certificatePrivateIp',
-            'managementCidrs',
-            'hotspotPortalProfile',
-            'hotspotPortalDnsName',
-            'hotspotServerProfile',
-        ], true)) {
-            $this->certificateCommands = [];
-            $this->certificateDetails = null;
-        }
     }
 
     public function updatedHotspotPortalFileName(): void
@@ -327,6 +307,10 @@ new #[Layout('layouts::app')] #[Title('Router')] class extends Component
 
         $this->syncIdentityDerivedHotspotSettings();
 
+        if ($this->certificatePrivateIp === '' && filter_var($this->router->host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+            $this->certificatePrivateIp = $this->router->host;
+        }
+
         $networkJob = $router->jobs()
             ->where('type', 'configure_network')
             ->whereNotNull('payload->configuration')
@@ -361,8 +345,6 @@ new #[Layout('layouts::app')] #[Title('Router')] class extends Component
                     ? $this->privateIpv4Addresses[0]['ip']
                     : '');
 
-            $this->certificateCommands = [];
-            $this->certificateDetails = null;
             $this->resetErrorBag('privateIpv4Addresses');
         } catch (RouterProbeException $exception) {
             $this->privateIpv4Addresses = [];
@@ -370,128 +352,6 @@ new #[Layout('layouts::app')] #[Title('Router')] class extends Component
             $this->privateIpv4DiscoveryComplete = false;
             $this->addError('privateIpv4Addresses', $exception->getMessage());
         }
-    }
-
-    public function generateCertificateCommands(
-        RouterCertificateService $certificates,
-        AuditLogger $audit,
-    ): void {
-        $this->authorize('update', $this->router);
-        $this->resetErrorBag('certificateCommands');
-
-        $dnsNames = $this->certificateDnsNames();
-        $ipAddresses = $this->certificateIpAddresses();
-
-        if ($dnsNames === [] && $ipAddresses === []) {
-            $this->addError(
-                'certificateCommands',
-                'Discover the HotSpot profile DNS name or select a private IPv4 address before generating a certificate.',
-            );
-
-            return;
-        }
-
-        try {
-            $material = $certificates->generate($dnsNames, $ipAddresses);
-            $certificateName = 'netpilot-'.now()->format('YmdHis');
-            $this->certificateCommands = $certificates->terminalCommands(
-                $material,
-                $certificateName,
-                $this->hotspotPortalProfile !== '' ? $this->hotspotPortalProfile : null,
-                $this->managementCidrs,
-            );
-        } catch (Throwable $exception) {
-            report($exception);
-            $this->certificateCommands = [];
-            $this->certificateDetails = null;
-            $this->addError(
-                'certificateCommands',
-                'The certificate commands could not be generated. Check the PHP OpenSSL extension and the selected host settings, then try again.',
-            );
-
-            return;
-        }
-
-        $this->certificateDetails = [
-            'name' => $certificateName,
-            'common_name' => $material->commonName,
-            'fingerprint' => $material->formattedFingerprint(),
-            'alt_names' => $material->subjectAltNames(),
-            'valid_from' => $material->validFrom->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i').' UTC',
-            'valid_to' => $material->validTo->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i').' UTC',
-        ];
-
-        $audit->record(
-            'router.certificate_commands_generated',
-            $this->router,
-            metadata: [
-                'certificate_name' => $certificateName,
-                'common_name' => $material->commonName,
-                'subject_alt_names' => $material->subjectAltNames(),
-                'fingerprint_sha256' => $material->fingerprint,
-                'valid_to' => $material->validTo->format(DATE_ATOM),
-                'hotspot_profile' => $this->hotspotPortalProfile !== '' ? $this->hotspotPortalProfile : null,
-            ],
-            actor: auth()->user(),
-        );
-
-        $this->dispatchAlert(
-            'Certificate commands generated',
-            'Copy the command block and paste it into this router’s RouterOS terminal.',
-        );
-    }
-
-    /**
-     * @return array<int, string>
-     */
-    private function certificateDnsNames(): array
-    {
-        $profileName = $this->hotspotPortalProfile !== '' ? $this->hotspotPortalProfile : $this->hotspotServerProfile;
-        $candidates = [];
-
-        if ($profileName !== '') {
-            $profile = collect($this->hotspotPortalProfiles)->firstWhere('name', $profileName);
-
-            if (is_array($profile) && is_string($profile['dns_name'] ?? null)) {
-                $candidates[] = $profile['dns_name'];
-            }
-        }
-
-        $candidates[] = $this->hotspotPortalDnsName;
-        $candidates[] = $this->router->host;
-
-        $hasDnsName = collect($candidates)->contains(
-            static fn (mixed $candidate): bool => is_string($candidate)
-                && trim($candidate) !== ''
-                && filter_var(trim($candidate), FILTER_VALIDATE_IP) === false,
-        );
-
-        if (! $hasDnsName) {
-            $fallbackHost = parse_url((string) config('app.url'), PHP_URL_HOST);
-
-            if (is_string($fallbackHost)) {
-                $candidates[] = $fallbackHost;
-            }
-        }
-
-        return array_values(array_unique(array_filter(array_map(
-            static fn (mixed $candidate): string => is_string($candidate) ? trim($candidate) : '',
-            $candidates,
-        ))));
-    }
-
-    /**
-     * @return array<int, string>
-     */
-    private function certificateIpAddresses(): array
-    {
-        return array_values(array_unique(array_filter(
-            array_map(
-                static fn (mixed $candidate): string => is_string($candidate) ? trim($candidate) : '',
-                [$this->certificatePrivateIp, $this->router->host],
-            ),
-            static fn (string $candidate): bool => filter_var($candidate, FILTER_VALIDATE_IP) !== false,
-        )));
     }
 
     public function test(RouterJobService $jobs, AuditLogger $audit): void
@@ -2714,9 +2574,6 @@ new #[Layout('layouts::app')] #[Title('Router')] class extends Component
                 ->get(['id', 'name', 'email'])
             : collect();
 
-        $certificateDnsNames = $this->certificateDnsNames();
-        $certificateIpAddresses = $this->certificateIpAddresses();
-
         return $this->view([
             'canTest' => $user->can('test', $router),
             'canEdit' => $user->can('update', $router),
@@ -2745,10 +2602,6 @@ new #[Layout('layouts::app')] #[Title('Router')] class extends Component
             'pendingJobCount' => $router->pendingJobCount(),
             'usableVoucherCount' => $router->usableVoucherCount(),
             'provisioningSummary' => $router->provisioningSummary(),
-            'certificatePreviewAltNames' => [
-                ...array_map(static fn (string $name): string => 'DNS:'.$name, $certificateDnsNames),
-                ...array_map(static fn (string $ip): string => 'IP:'.$ip, $certificateIpAddresses),
-            ],
         ])->title($router->name);
     }
 };

@@ -167,33 +167,6 @@ application. For a hostname, include it as a DNS Subject Alternative Name
 (SAN); for an IP address, include it as an IP SAN. The Laravel server must
 trust the certificate issuer.
 
-### Generate a self-signed certificate in NetPilot
-
-The router detail page's **Router HTTPS certificate** card can generate a
-certificate for the selected HotSpot profile and produce a terminal block:
-
-1. Discover the router HotSpot settings and select the HotSpot server profile
-   whose `dns-name` will be used for the login page. The certificate uses that
-   DNS name, the selected private IPv4 address, and the registered router host
-   as SANs. When no DNS name is available it falls back to the `APP_URL` host.
-2. Click **Generate certificate commands**. Optionally use **Detect private
-   IP** to choose the management address.
-3. Copy the terminal block and paste it into that router's RouterOS terminal.
-   The block imports the certificate and private key, assigns the certificate
-   to `www-ssl`, restricts `www-ssl` to the configured management CIDRs, enables
-   the service, and binds it to the selected HotSpot profile.
-4. Verify the read-back output and confirm that `www-ssl` and the HotSpot
-   profile show the generated certificate name.
-
-RouterOS 7.16 or newer is required for the single-command PEM import. The
-private key is generated on demand, shown only in the paste block, and never
-stored in the database or audit log. Treat the copied block as a secret.
-
-This generated certificate is self-signed. Browsers will warn captive-portal
-visitors on the HTTPS login page, and the NetPilot host will not trust the
-router certificate until its issuer is installed. For production, use the
-CA-issued certificate process below instead.
-
 ### Recommended: use your organization's certificate authority
 
 Have your internal CA issue a server certificate for the router's management

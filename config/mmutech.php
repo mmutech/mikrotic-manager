@@ -39,13 +39,6 @@ return [
         ))),
     ],
 
-    'router_certificate' => [
-        // Self-signed certificates generated for RouterOS www-ssl and the
-        // HotSpot HTTPS login. The private key is never stored by NetPilot.
-        'validity_days' => (int) env('ROUTER_CERTIFICATE_VALIDITY_DAYS', 825),
-        'key_size' => (int) env('ROUTER_CERTIFICATE_KEY_SIZE', 2048),
-    ],
-
     'subscription' => [
         'currency' => env('MMUTECH_SUBSCRIPTION_CURRENCY', 'NGN'),
         'prices' => [
