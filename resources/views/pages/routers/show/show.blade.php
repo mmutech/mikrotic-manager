@@ -1345,12 +1345,12 @@
                 <pre x-ref="routerSetupCommands" class="overflow-x-auto rounded-xl bg-slate-950 p-4 text-xs leading-6 text-slate-100">
                     @php($certIp = $certificatePrivateIp !== '' ? $certificatePrivateIp : (filter_var($router->host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) ? $router->host : '<ROUTER_PRIVATE_IP>'))
                     <code>
-        /certificate add name=rest-ca common-name=rest-ca key-usage=key-cert-sign,crl-sign days-valid=3650
-        /certificate sign rest-ca
-        /certificate add name=rest-cert common-name={{ $certIp }} subject-alt-name=IP:{{ $certIp }} key-usage=digital-signature,key-encipherment,tls-server days-valid=825
-        /certificate sign rest-cert ca=rest-ca
-        /ip service set www-ssl certificate=rest-cert disabled=no
-
+                        /certificate add name=rest-ca common-name=rest-ca key-usage=key-cert-sign,crl-sign days-valid=3650
+/certificate sign rest-ca
+/certificate add name=rest-cert common-name={{ $certIp }} subject-alt-name=IP:{{ $certIp }} key-usage=digital-signature,key-encipherment,tls-server days-valid=825
+/certificate sign rest-cert ca=rest-ca
+/ip service set www-ssl certificate=rest-cert disabled=no
+       
         /certificate print
         /ip service print detail where name="www-ssl"
         <!-- /user group add name=mmutech-api policy=read,write,rest-api -->
