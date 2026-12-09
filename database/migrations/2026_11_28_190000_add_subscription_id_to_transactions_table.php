@@ -22,8 +22,9 @@ return new class extends Migration
     public function down(): void
     {
         Schema::table('transactions', function (Blueprint $table): void {
-            $table->dropIndex(['subscription_id', 'status']);
-            $table->dropConstrainedForeignId('subscription_id');
+            $table->dropForeign(['subscription_id']);   // 1. FK first
+            $table->dropIndex(['subscription_id', 'status']); // 2. then index
+            $table->dropColumn('subscription_id');      // 3. then column
         });
     }
 };
