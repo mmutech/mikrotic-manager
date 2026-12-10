@@ -112,8 +112,8 @@ function renderVouchers(vouchers) {
         const card = document.createElement('div');
         card.className = 'voucher';
 
-        const heading = document.createElement('h2');
-        heading.textContent = 'Voucher ' + (index + 1);
+        // const heading = document.createElement('h2');
+        // heading.textContent = 'Voucher ' + (index + 1);
 
         const codeLabel = document.createElement('div');
         codeLabel.className = 'label';
@@ -123,13 +123,13 @@ function renderVouchers(vouchers) {
         code.className = 'code';
         code.textContent = voucher.username || '';
 
-        const passwordLabel = document.createElement('div');
-        passwordLabel.className = 'label';
-        passwordLabel.textContent = 'Password';
+        // const passwordLabel = document.createElement('div');
+        // passwordLabel.className = 'label';
+        // passwordLabel.textContent = 'Password';
 
-        const password = document.createElement('div');
-        password.className = 'code';
-        password.textContent = voucher.password || '';
+        // const password = document.createElement('div');
+        // password.className = 'code';
+        // password.textContent = voucher.password || '';
 
         const meta = document.createElement('div');
         meta.className = 'muted';
