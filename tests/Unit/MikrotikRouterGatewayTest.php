@@ -1035,7 +1035,7 @@ class MikrotikRouterGatewayTest extends TestCase
             });
         $client->expects($this->once())
             ->method('delete')
-            ->with('/rest/ip/hotspot/user/profile/%2A1')
+            ->with('/rest/ip/hotspot/user/profile/*1')
             ->willReturn([]);
 
         $connections = $this->createMock(RouterConnectionFactory::class);
@@ -1564,10 +1564,10 @@ class MikrotikRouterGatewayTest extends TestCase
             $checks,
             static fn (array $check): bool => $check['status'] === 'failed',
         ));
-        $this->assertContains('/rest/ip/hotspot/%2A1', $deleted);
-        $this->assertContains('/rest/ip/firewall/filter/%2A6', $deleted);
-        $this->assertNotContains('/rest/ip/firewall/filter/%2A7', $deleted);
-        $this->assertNotContains('/rest/ip/address/%2A4', $deleted);
+        $this->assertContains('/rest/ip/hotspot/*1', $deleted);
+        $this->assertContains('/rest/ip/firewall/filter/*6', $deleted);
+        $this->assertNotContains('/rest/ip/firewall/filter/*7', $deleted);
+        $this->assertNotContains('/rest/ip/address/*4', $deleted);
         $this->assertSame([
             ['.id' => '*4', 'comment' => 'MMUTech managed LAN address'],
         ], $addresses);

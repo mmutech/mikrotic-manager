@@ -1445,7 +1445,7 @@ class MikrotikRouterGateway implements RouterGateway
         $this->delete(
             $client,
             $router,
-            $endpoint.'/'.rawurlencode($profileId),
+            $endpoint.'/'.$profileId,
             $correlationId,
         );
 
@@ -2064,7 +2064,7 @@ class MikrotikRouterGateway implements RouterGateway
             $this->delete(
                 $client,
                 $router,
-                $endpoint.'/'.rawurlencode($id),
+                $endpoint.'/'.$id,
                 $correlationId,
             );
             $deleted++;
