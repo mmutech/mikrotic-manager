@@ -1,8 +1,9 @@
-import { View } from 'react-native';
-import { useEffect, useState } from 'react';
 import * as WebBrowser from 'expo-web-browser';
+import { useEffect, useState } from 'react';
+import { View } from 'react-native';
 
 import { api } from '@/src/api/endpoints';
+import { PaginatedList } from '@/src/components/PaginatedList';
 import {
   Badge,
   Button,
@@ -17,11 +18,10 @@ import {
   Section,
   SelectChips,
 } from '@/src/components/ui';
-import { PaginatedList } from '@/src/components/PaginatedList';
+import { formatDate, formatMoney, humanize, statusTone } from '@/src/format';
 import { useAction } from '@/src/hooks/useAction';
 import { useLocalPagination } from '@/src/hooks/useLocalPagination';
 import { useResource } from '@/src/hooks/useResource';
-import { formatDate, formatMoney, humanize, statusTone } from '@/src/format';
 import type { Identifier, SubscriptionRouterState } from '@/src/types';
 
 export default function SubscriptionScreen() {
@@ -261,7 +261,7 @@ export default function SubscriptionScreen() {
                           <Badge label={humanize(item.item.status)} tone={statusTone(item.item.status)} />
                           {item.item.status === 'pending' ? (
                             <Button
-                              label="Continue payment"
+                              label="Pay now"
                               compact
                               loading={payment.pending}
                               onPress={() => void openPayment(item.item.id)}

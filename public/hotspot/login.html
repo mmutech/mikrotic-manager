@@ -704,7 +704,7 @@
 
     <script>
         /*
-         * The router editor inserts this router's public ID when pushing the page.
+         * The router editor inserts this router's portal URL when pushing the page.
          *
          * The link carries the RouterOS login URL so the receipt page can
          * offer a "Connect to Wi-Fi" return link. The backend only accepts
@@ -712,12 +712,11 @@
          * PORTAL_ALLOWED_LOGIN_HOSTS.
          */
         (function () {
-             var portalBaseUrl = 'https://netpilot.com.ng/portal/';
-             var routerPublicId = '__NETPILOT_ROUTER_PUBLIC_ID__';
+             var portalUrl = '__NETPILOT_PORTAL_URL__';
 
              if (
-                 !routerPublicId ||
-                 routerPublicId.indexOf('__NETPILOT_') !== -1
+                 !portalUrl ||
+                 portalUrl.indexOf('__NETPILOT_') !== -1
              ) {
                 return;
             }
@@ -728,9 +727,7 @@
                  '&orig_url=' +
                  encodeURIComponent('$(link-orig)');
 
-            link.href = portalBaseUrl.replace(/\/+$/, '') +
-                '/' + encodeURIComponent(routerPublicId) +
-                 '?' + params;
+             link.href = portalUrl + '?' + params;
              link.style.display = 'inline-flex';
         })();
     </script>

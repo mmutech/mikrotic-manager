@@ -212,13 +212,13 @@ export default function VouchersScreen() {
           subtitle="Generate, provision, monitor, and revoke HotSpot vouchers"
           action={
             <View style={{ flexDirection: 'row', gap: 6 }}>
-              <Button
+              {/* <Button
                 label="Printer settings"
                 icon={Printer}
                 iconOnly
                 compact
                 onPress={() => router.push('/printer-settings')}
-              />
+              /> */}
               <Button
                 label="Generate"
                 icon={Plus}

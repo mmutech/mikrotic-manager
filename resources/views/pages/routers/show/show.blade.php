@@ -1138,7 +1138,7 @@
                     ></textarea>
                     <p class="mt-1 text-xs text-slate-500">Maximum 61,439 bytes. Saving updates the application's shared template; pushing uploads this editor content to the router's <span class="font-mono">hotspot/</span> directory and verifies it.</p>
                     @if ($hotspotPortalFileName === 'login.html')
-                        <p class="mt-1 text-xs text-slate-500">When pushed, the purchase link uses <span class="font-mono">http://netpilot.com.ng/portal/</span> and this router's public ID.</p>
+                        <p class="mt-1 text-xs text-slate-500">When pushed, the purchase link uses this router's portal page on the configured application URL.</p>
                     @endif
                 </div>
 

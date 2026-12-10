@@ -2633,8 +2633,8 @@ new #[Layout('layouts::app')] #[Title('Router')] class extends Component
         }
 
         return str_replace(
-            "'__NETPILOT_ROUTER_PUBLIC_ID__'",
-            json_encode((string) $this->router->public_id, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
+            "'__NETPILOT_PORTAL_URL__'",
+            json_encode(route('portal.show', $this->router->public_id), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
             $contents,
         );
     }

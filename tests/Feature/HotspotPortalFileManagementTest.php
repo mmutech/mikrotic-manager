@@ -19,10 +19,10 @@ class HotspotPortalFileManagementTest extends TestCase
         $user = User::factory()->create();
         $user->assignRole('super-admin');
         $router = Router::factory()->create();
-        $contents = "const portalBaseUrl = 'http://netpilot.com.ng/portal/'; const routerPublicId = '__NETPILOT_ROUTER_PUBLIC_ID__';";
+        $contents = "const portalUrl = '__NETPILOT_PORTAL_URL__';";
         $pushedContents = sprintf(
-            "const portalBaseUrl = 'http://netpilot.com.ng/portal/'; const routerPublicId = \"%s\";",
-            $router->public_id,
+            'const portalUrl = "%s";',
+            route('portal.show', $router->public_id),
         );
 
         $gateway = $this->createMock(RouterGateway::class);

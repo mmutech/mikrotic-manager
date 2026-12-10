@@ -96,6 +96,41 @@ class SubscriptionPaymentFlowTest extends TestCase
         );
     }
 
+    public function test_mobile_subscription_payment_uses_the_router_name_as_customer_name(): void
+    {
+        Http::preventStrayRequests();
+        config()->set('services.topify.public', 'test-public-key');
+        Http::fake([
+            'https://apipay.topify.ng/api/checkout/initialize' => Http::response([
+                'status' => true,
+                'data' => [
+                    'checkout_url' => 'https://apipay.topify.ng/checkout/mobile-subscription',
+                    'access_code' => 'ACCESS-CODE',
+                ],
+            ]),
+        ]);
+
+        $user = User::factory()->create();
+        $user->assignRole('network-admin');
+        $router = Router::factory()->create(['name' => 'Mobile Payment Router']);
+        $user->routers()->attach($router);
+        $subscription = Subscription::factory()->pending()->create([
+            'user_id' => $user->getKey(),
+            'router_id' => $router->getKey(),
+            'amount' => 1000,
+            'currency' => 'NGN',
+        ]);
+
+        $token = $user->createToken('mobile', ['*'])->plainTextToken;
+
+        $this->withToken($token)
+            ->postJson("/api/v1/subscription/{$subscription->getKey()}/payment")
+            ->assertOk()
+            ->assertJsonPath('data.payment.authorization_url', 'https://apipay.topify.ng/checkout/mobile-subscription');
+
+        Http::assertSent(fn ($request): bool => $request['customer_name'] === 'Mobile Payment Router');
+    }
+
     public function test_topify_webhook_activates_a_subscription_request(): void
     {
         Http::preventStrayRequests();

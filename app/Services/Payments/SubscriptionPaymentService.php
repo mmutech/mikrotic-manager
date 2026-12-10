@@ -92,7 +92,7 @@ class SubscriptionPaymentService
                     'email' => $user->email,
                     'amount' => (int) round((float) $subscription->amount * 100),
                     'reference' => $reference,
-                    'customer_name' => $user->name,
+                    'customer_name' => $subscription->router?->name ?? $user->name,
                     'callback_url' => route('topify.callback'),
                     'metadata' => $metadata,
                 ]);
