@@ -15,7 +15,7 @@ use App\Models\Router;
 use App\Models\RouterPlanProfile;
 use App\Models\Transaction;
 use App\Models\Voucher;
-use App\Services\Payments\PaystackService;
+use App\Services\Payments\TopifyService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Http;
@@ -51,14 +51,14 @@ class PortalPurchaseFlowTest extends TestCase
         }
     }
 
-    public function test_checkout_creates_a_pending_purchase_and_redirects_to_paystack(): void
+    public function test_checkout_creates_a_pending_purchase_and_redirects_to_topify(): void
     {
         Http::preventStrayRequests();
         Http::fake([
-            'https://api.paystack.co/transaction/initialize' => Http::response([
+            'https://apipay.topify.ng/api/checkout/initialize' => Http::response([
                 'status' => true,
                 'data' => [
-                    'authorization_url' => 'https://checkout.paystack.com/test-checkout',
+                    'checkout_url' => 'https://apipay.topify.ng/checkout/test-checkout',
                     'access_code' => 'test-access-code',
                 ],
             ]),
@@ -82,7 +82,7 @@ class PortalPurchaseFlowTest extends TestCase
             'hotspot_orig_url' => 'http://example.com/welcome',
         ]);
 
-        $response->assertRedirect('https://checkout.paystack.com/test-checkout');
+        $response->assertRedirect('https://apipay.topify.ng/checkout/test-checkout');
 
         $customer = Customer::query()->where('email', 'buyer@example.test')->firstOrFail();
         $purchase = Purchase::query()->firstOrFail();
@@ -105,9 +105,10 @@ class PortalPurchaseFlowTest extends TestCase
         Http::assertSent(function ($request): bool {
             $data = $request->data();
 
-            return $request->url() === 'https://api.paystack.co/transaction/initialize'
+            return $request->url() === 'https://apipay.topify.ng/api/checkout/initialize'
+                && ($data['public_key'] ?? null) === (string) config('services.topify.public')
                 && ($data['amount'] ?? null) === 300000
-                && ($data['currency'] ?? null) === 'NGN'
+                && str_starts_with((string) ($data['reference'] ?? ''), 'TPY-')
                 && str_contains((string) ($data['callback_url'] ?? ''), '/portal/purchases/');
         });
     }
@@ -116,10 +117,10 @@ class PortalPurchaseFlowTest extends TestCase
     {
         Http::preventStrayRequests();
         Http::fake([
-            'https://api.paystack.co/transaction/initialize' => Http::response([
+            'https://apipay.topify.ng/api/checkout/initialize' => Http::response([
                 'status' => true,
                 'data' => [
-                    'authorization_url' => 'https://checkout.paystack.com/test-checkout',
+                    'checkout_url' => 'https://apipay.topify.ng/checkout/test-checkout',
                     'access_code' => 'test-access-code',
                 ],
             ]),
@@ -135,7 +136,7 @@ class PortalPurchaseFlowTest extends TestCase
             'plan_public_id' => $plan->public_id,
             'quantity' => 1,
             'hotspot_login_url' => 'https://attacker.example/collect',
-        ])->assertRedirect('https://checkout.paystack.com/test-checkout');
+        ])->assertRedirect('https://apipay.topify.ng/checkout/test-checkout');
 
         $purchase = Purchase::query()->firstOrFail();
 
@@ -147,7 +148,7 @@ class PortalPurchaseFlowTest extends TestCase
     {
         Http::preventStrayRequests();
         Http::fake([
-            'https://api.paystack.co/transaction/initialize' => Http::response([
+            'https://apipay.topify.ng/api/checkout/initialize' => Http::response([
                 'status' => false,
                 'message' => 'Gateway unavailable',
             ], 503),
@@ -178,7 +179,7 @@ class PortalPurchaseFlowTest extends TestCase
         $this->assertSame(0, $purchase->vouchers()->count());
     }
 
-    public function test_paystack_callback_accepts_appended_reference_and_fulfills_the_purchase(): void
+    public function test_topify_callback_accepts_appended_reference_and_fulfills_the_purchase(): void
     {
         Http::preventStrayRequests();
         Bus::fake();
@@ -186,7 +187,7 @@ class PortalPurchaseFlowTest extends TestCase
         [$purchase, $transaction] = $this->pendingPortalPurchase();
 
         Http::fake([
-            'https://api.paystack.co/transaction/verify/*' => Http::response([
+            'https://apipay.topify.ng/api/v1/transactions/verify/*' => Http::response([
                 'status' => true,
                 'data' => [
                     'status' => 'success',
@@ -202,7 +203,7 @@ class PortalPurchaseFlowTest extends TestCase
             'purchase' => $purchase->public_id,
         ]);
 
-        $response = $this->get($callback.'&reference='.$transaction->reference.'&trxref='.$transaction->reference);
+        $response = $this->get($callback.'&reference='.$transaction->reference.'&status=successful');
 
         $response->assertRedirectContains('/portal/purchases/'.$purchase->public_id);
 
@@ -275,21 +276,21 @@ class PortalPurchaseFlowTest extends TestCase
         [$purchase, $transaction] = $this->pendingPortalPurchase();
 
         Http::fake([
-            'https://api.paystack.co/transaction/verify/*' => Http::response([
+            'https://apipay.topify.ng/api/v1/transactions/verify/*' => Http::response([
                 'status' => true,
                 'data' => [
-                    'status' => 'abandoned',
+                    'status' => 'expired',
                     'reference' => $transaction->reference,
                 ],
             ]),
         ]);
 
-        app(PaystackService::class)->verify($transaction->reference);
+        app(TopifyService::class)->verify($transaction->reference);
 
         $this->assertSame(TransactionStatus::Abandoned, $transaction->fresh()->status);
         $this->assertSame(PurchaseStatus::Cancelled, $purchase->fresh()->status);
         $this->assertSame(0, $purchase->fresh()->vouchers()->count());
-        $this->assertStringContainsString('abandoned', (string) $purchase->fresh()->metadata['payment_failure_reason']);
+        $this->assertStringContainsString('expired', (string) $purchase->fresh()->metadata['payment_failure_reason']);
     }
 
     /**
@@ -363,8 +364,8 @@ class PortalPurchaseFlowTest extends TestCase
         ]);
 
         $transaction = Transaction::create([
-            'reference' => 'PSK-PORTAL-'.strtoupper(bin2hex(random_bytes(6))),
-            'provider' => 'paystack',
+            'reference' => 'TPY-PORTAL-'.strtoupper(bin2hex(random_bytes(6))),
+            'provider' => 'topify',
             'customer_id' => $customer->getKey(),
             'purchase_id' => $purchase->getKey(),
             'plan_id' => $plan->getKey(),

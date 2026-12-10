@@ -3,15 +3,15 @@
 namespace App\Http\Controllers;
 
 use App\Models\Transaction;
-use App\Services\Payments\PaystackService;
+use App\Services\Payments\TopifyService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\URL;
 
-class PaystackController extends Controller
+class TopifyController extends Controller
 {
-    public function callback(Request $request, PaystackService $paystack)
+    public function callback(Request $request, TopifyService $topify)
     {
         $reference = $request->query('reference');
         if (! $reference) {
@@ -20,11 +20,12 @@ class PaystackController extends Controller
         $verified = false;
 
         try {
-            $result = $paystack->verify($reference);
+            $result = $topify->verify($reference);
+            $status = strtolower((string) ($result['data']['status'] ?? ''));
             $verified = ($result['status'] ?? false)
-                && (($result['data']['status'] ?? null) === 'success');
+                && in_array($status, ['success', 'successful'], true);
         } catch (\Throwable $e) {
-            Log::error('paystack.callback.error', ['ref' => $reference, 'err' => $e->getMessage()]);
+            Log::error('topify.callback.error', ['ref' => $reference, 'err' => $e->getMessage()]);
         }
 
         $transaction = Transaction::where('reference', $reference)->first();
@@ -71,30 +72,32 @@ class PaystackController extends Controller
         return redirect()->route('transactions.index')->with('status', 'Payment processed.');
     }
 
-    public function webhook(Request $request, PaystackService $paystack)
+    public function webhook(Request $request, TopifyService $topify)
     {
         $payload = $request->getContent();
-        $signature = $request->header('x-paystack-signature');
-        $secret = config('services.paystack.webhook_secret') ?: config('services.paystack.secret');
+        $signature = $request->header('x-topify-signature');
+        $secret = config('services.topify.webhook_secret');
 
         if (! is_string($secret) || $secret === '') {
-            Log::error('paystack.webhook.misconfigured', ['message' => 'Webhook secret is not configured.']);
+            Log::error('topify.webhook.misconfigured', ['message' => 'Webhook secret is not configured.']);
 
-            abort(503, 'Paystack webhook secret is not configured.');
+            abort(503, 'Topify webhook secret is not configured.');
         }
 
-        if (! is_string($signature) || ! hash_equals(hash_hmac('sha512', $payload, $secret), $signature)) {
+        $expected = hash_hmac('sha512', $payload, $secret);
+
+        if (! is_string($signature) || ! hash_equals($expected, strtolower($signature))) {
             abort(401);
         }
 
         $event = $request->json()->all();
-        if (($event['event'] ?? null) === 'charge.success') {
+        if (in_array($event['event'] ?? null, ['charge.success', 'card_payment.success'], true)) {
             $reference = $event['data']['reference'] ?? null;
             if ($reference) {
                 try {
-                    $paystack->verify($reference);
+                    $topify->verify($reference);
                 } catch (\Throwable $e) {
-                    Log::error('paystack.webhook.error', ['ref' => $reference, 'err' => $e->getMessage()]);
+                    Log::error('topify.webhook.error', ['ref' => $reference, 'err' => $e->getMessage()]);
                 }
             }
         }

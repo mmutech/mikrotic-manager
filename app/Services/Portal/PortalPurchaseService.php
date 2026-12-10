@@ -10,7 +10,7 @@ use App\Models\Purchase;
 use App\Models\Router;
 use App\Models\Transaction;
 use App\Models\Voucher;
-use App\Services\Payments\PaystackService;
+use App\Services\Payments\TopifyService;
 use App\Support\PortalHotspotContext;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -22,7 +22,7 @@ use Throwable;
 
 final class PortalPurchaseService
 {
-    public function __construct(private readonly PaystackService $paystack) {}
+    public function __construct(private readonly TopifyService $payments) {}
 
     /** @return array{router: Router, plans: Collection<int, Plan>} */
     public function plansForRouter(Router $router): array
@@ -86,7 +86,7 @@ final class PortalPurchaseService
         }
 
         // Keep the database transaction around the local writes only. The
-        // Paystack HTTP request happens afterwards so a slow or failed gateway
+        // Topify HTTP request happens afterwards so a slow or failed gateway
         // cannot hold a transaction open or roll back the failure history.
         $purchase = DB::transaction(function () use ($router, $plan, $quantity, $email, $name, $phone, $metadata): Purchase {
             $customer = Customer::query()->where('email', $email)->first();
@@ -106,7 +106,7 @@ final class PortalPurchaseService
                 ])->save();
             }
 
-            return $this->paystack->createPurchase($customer, $plan, $router, $quantity, $metadata);
+            return $this->payments->createPurchase($customer, $plan, $router, $quantity, $metadata);
         });
 
         $callbackUrl = URL::temporarySignedRoute('portal.purchases.callback', now()->addHours(
@@ -116,9 +116,9 @@ final class PortalPurchaseService
         ]);
 
         try {
-            $result = $this->paystack->initialize($purchase, $callbackUrl);
+            $result = $this->payments->initialize($purchase, $callbackUrl);
         } catch (Throwable $exception) {
-            // PaystackService records the failed transaction and reverts the
+            // TopifyService records the failed transaction and reverts the
             // pending purchase. Return a user-facing validation message.
             Log::error('portal.checkout.initialization_failed', [
                 'purchase' => $purchase->public_id,
@@ -133,7 +133,7 @@ final class PortalPurchaseService
         $purchase->update([
             'metadata' => array_merge($purchase->metadata ?? [], [
                 'portal_callback_url' => $callbackUrl,
-                'paystack_reference' => $result['reference'] ?? null,
+                'topify_reference' => $result['reference'] ?? null,
             ]),
         ]);
 

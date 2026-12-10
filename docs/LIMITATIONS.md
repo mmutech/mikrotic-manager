@@ -1,11 +1,11 @@
 # Limitations & Known Issues
 
 ## Current Feature Gaps
-- **Guest purchase portal**: A public, router-scoped package purchase flow exists for captive-portal visitors. It creates/finds a customer by email, pays through Paystack, and shows a signed voucher receipt. There is still no authenticated customer account area, voucher self-service history, or automatic RouterOS credential auto-login; the receipt links back to the HotSpot login page and the visitor enters the voucher code.
-- **Portal deployment**: HotSpot HTML files can be edited in the router detail page and pushed to RouterOS; pushing `login.html` inserts that router's public ID in the purchase link. The **Enable guest access** control configures and verifies pre-authentication access to `netpilot.com.ng`, `checkout.paystack.com`, and up to 20 additional administrator-specified domains on TCP ports 80 and 443.
+- **Guest purchase portal**: A public, router-scoped package purchase flow exists for captive-portal visitors. It creates/finds a customer by email, pays through Topify, and shows a signed voucher receipt. There is still no authenticated customer account area, voucher self-service history, or automatic RouterOS credential auto-login; the receipt links back to the HotSpot login page and the visitor enters the voucher code.
+- **Portal deployment**: HotSpot HTML files can be edited in the router detail page and pushed to RouterOS; pushing `login.html` inserts that router's public ID in the purchase link. The **Enable guest access** control configures and verifies pre-authentication access to `netpilot.com.ng`, `apipay.topify.ng`, and up to 20 additional administrator-specified domains on TCP ports 80 and 443.
 - **Notifications**: Mobile push notifications are implemented through Expo (subscription decisions, voucher job results, and router status changes). Email/SMS delivery is still not implemented, and the `notifications` table remains unused for those channels.
-- **Refunds**: `transactions.refund` permission exists; no refund workflow is implemented. Refunds must be handled directly in Paystack.
-- **Paystack Recurrence**: Renewal requests can be paid through Paystack and activate automatically, but there is no recurring card mandate or automatic renewal at expiry.
+- **Refunds**: `transactions.refund` permission exists; no refund workflow is implemented. Refunds must be handled directly in Topify.
+- **Topify Recurrence**: Renewal requests can be paid through Topify and activate automatically, but there is no recurring card mandate or automatic renewal at expiry.
 - **Reports Export**: Reports render on-screen with scoped metrics; CSV/PDF export is not implemented.
 - **Voucher Printing**: Web printing uses the browser print dialog; native printing requires a development build and a paired Bluetooth printer.
 - **Router Sessions**: `sessions.view`/`sessions.disconnect` permissions exist; live hotspot session management UI is not implemented.
@@ -16,7 +16,7 @@
 - Renewal requests and payment are router-specific. A user can have one router active while renewing another; pending requests never block a different router.
 - Renewal opens within 7 days of expiry (`MMUTECH_SUBSCRIPTION_RENEWAL_WINDOW_DAYS`); earlier active subscriptions cannot be renewed.
 - A daily scheduler job sends one push/in-app reminder per expiring subscription during that window (`MMUTECH_SUBSCRIPTION_REMINDER_TIME`, default `08:00`), respecting the account notification preference.
-- Renewals can be paid through Paystack (automatic activation) or approved manually by a super-admin.
+- Renewals can be paid through Topify (automatic activation) or approved manually by a super-admin.
 - Activating while a router's subscription is still valid extends from that router's expiry. Other routers are unaffected.
 - Manual activation and deactivation require a router, and the API rejects router-less activation/deactivation requests.
 - Operational API middleware verifies the subscription for the router named by the route, query string, or request body; an active subscription for a different router is rejected.
@@ -36,7 +36,7 @@
 - **Super-Admin Powers**: Super-admins have broad access (except credential readback).
 - **Audit Log Integrity**: Audit logs stored in database; consider write-only storage for high security.
 - **API Rate Limiting**: Basic rate limiting on login/password reset; may need adjustment.
-- **Webhook Verification**: Paystack webhooks verify HMAC-SHA512 using `PAYSTACK_WEBHOOK_SECRET` (falling back to the secret key). If no secret is configured, verification is skipped — configure it in production.
+- **Webhook Verification**: Topify webhooks verify HMAC-SHA512 using `TOPIFY_WEBHOOK_SECRET` (falling back to the secret key). If no secret is configured, verification is skipped — configure it in production.
 
 ## Browser Support
 - Modern browsers with ES6 support
@@ -45,7 +45,7 @@
 ## Recommendations for Production
 1. Implement network-level egress filtering to router management IPs
 2. Use Redis for queues/cache/sessions
-3. Configure `PAYSTACK_WEBHOOK_SECRET` and restrict webhook source IPs where supported
+3. Configure `TOPIFY_WEBHOOK_SECRET` and restrict webhook source IPs where supported
 4. Set up monitoring/alerting and log aggregation
 5. Add email/SMS notification delivery, customer account history, and portal auto-login where router authentication method supports it
 6. Regular security audits, database backups, and WAF protection

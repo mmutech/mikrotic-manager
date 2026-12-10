@@ -10,9 +10,9 @@ NetPilot is a Laravel application for managing MikroTik RouterOS 7 routers, hots
 - **Router configuration**: LAN bridge, DHCP/NAT/firewall, HotSpot server, and captive portal HotSpot server profile settings (DNS name, login methods, cookie lifetime).
 - **Voucher operations**: generate, provision, sync, print, and track voucher lifecycle (`Pending`, `Available`, `Active`, `Exhausted`, `Expired`, `Voided`).
 - **Plans and subscriptions**: router-scoped plans, subscription requests/payments/approvals, and role-based operational gating.
-- **Public captive-portal purchases**: guests can buy active, mapped plans through a router-scoped public portal, pay via Paystack, and receive a signed receipt with auto-generated vouchers and a validated HotSpot return link.
+- **Public captive-portal purchases**: guests can buy active, mapped plans through a router-scoped public portal, pay via Topify, and receive a signed receipt with auto-generated vouchers and a validated HotSpot return link.
 - **Reporting**: admin overview and voucher/revenue reporting; revenue counts active vouchers.
-- **Security**: RBAC, policies, encrypted router credentials, audit logging, host allowlisting, Paystack verification checks, and API hardening.
+- **Security**: RBAC, policies, encrypted router credentials, audit logging, host allowlisting, Topify verification checks, and API hardening.
 - **Mobile app**: Expo app for admin/network-admin/sales-agent workflows, including home dashboard, vouchers, routers, and account flows.
 
 ## Tech stack
@@ -21,7 +21,7 @@ NetPilot is a Laravel application for managing MikroTik RouterOS 7 routers, hots
 - **Frontend**: Livewire 4, Blade, Tailwind CSS v4
 - **Router integration**: RouterOS REST API via Laravel services/jobs
 - **Auth/RBAC**: Laravel auth + Sanctum API tokens + Spatie Permission
-- **Payments**: Paystack
+- **Payments**: Topify
 - **Mobile**: Expo / React Native
 
 ## Documentation

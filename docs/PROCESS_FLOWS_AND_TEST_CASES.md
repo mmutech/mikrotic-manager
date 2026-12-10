@@ -88,7 +88,7 @@ Revenue is calculated from vouchers whose lifecycle is `Active` only. It sums th
 
 The validity sync reads active RouterOS sessions and writes durable session and usage samples before marking first use. An `auto` activation voucher becomes `Active` on first use; a `manual` activation voucher records first use but waits for explicit activation. Expiry starts from the snapshot for `purchase` validity, from first use for `first_use` validity, and from activation for `activation` validity; `rolling` validity sets no fixed expiry. `Expired` wins over `Exhausted`, and `Exhausted` vouchers remain eligible for synchronization until RouterOS user removal succeeds.
 
-## 4. Captive portal purchase and Paystack payment
+## 4. Captive portal purchase and Topify payment
 
 ```mermaid
 flowchart TD
@@ -96,26 +96,26 @@ flowchart TD
     B -->|No| C[Reject/omit plan]
     B -->|Yes| D[Visitor selects package and enters name/email/phone]
     D --> E[Create/find customer; save pending purchase and total]
-    E --> F[Initialize Paystack transaction]
+    E --> F[Initialize Topify transaction]
     F --> G{Gateway initialization succeeds?}
     G -->|No| H[Mark transaction failed; revert purchase to failed; show retry]
     G -->|Yes| I[Save gateway response and redirect to hosted checkout]
     I --> J[Customer completes or abandons hosted checkout]
-    J --> K[Paystack signed callback or charge.success webhook]
+    J --> K[Topify signed callback or charge.success webhook]
     K --> L{Webhook has configured secret and valid signature?}
     L -->|Invalid supplied signature| M[Reject with 401]
-    L -->|Valid or callback signature check| N[Verify reference with Paystack]
+    L -->|Valid or callback signature check| N[Verify reference with Topify]
     N --> O{Verified transaction status}
     O -->|Success, amount/currency match| P[Mark transaction paid; mark purchase paid]
     P --> Q[Generate missing vouchers idempotently; queue provisioning]
     Q --> R[Signed receipt shows vouchers and provisioning state]
-    O -->|Abandoned| S[Mark transaction abandoned; cancel pending purchase; no vouchers]
+    O -->|Expired| S[Mark transaction abandoned; cancel pending purchase; no vouchers]
     O -->|Other failure or mismatch| T[Mark transaction failed or leave pending; revert pending purchase as appropriate]
 ```
 
-The public portal lists only active plans belonging to the selected router with a HotSpot profile mapping. Checkout creates a customer record if the email is new, saves a `pending_payment` purchase, and initializes Paystack outside the purchase transaction so failed gateway initialization leaves an auditable failed purchase/transaction rather than rolling the history away.
+The public portal lists only active plans belonging to the selected router with a HotSpot profile mapping. Checkout creates a customer record if the email is new, saves a `pending_payment` purchase, and initializes Topify outside the purchase transaction so failed gateway initialization leaves an auditable failed purchase/transaction rather than rolling the history away.
 
-Paystack appends `reference` and `trxref` to the callback URL, so the signed callback accepts those gateway-owned parameters while still validating the route signature. The callback only verifies a transaction linked to the signed purchase. A verified purchase is marked fulfilled only after its vouchers are generated and queued for provisioning; failed fulfilment is recorded for a later callback retry. The webhook requires a configured secret and validates the Paystack signature. Callback verification errors are logged but not rethrown; if no matching transaction is found, the callback can still display a generic processed message.
+Topify appends `reference` and `status` to the callback URL, so the signed callback accepts those gateway-owned parameters while still validating the route signature. The callback only verifies a transaction linked to the signed purchase. A verified purchase is marked fulfilled only after its vouchers are generated and queued for provisioning; failed fulfilment is recorded for a later callback retry. The webhook requires a configured secret and validates the Topify signature. Callback verification errors are logged but not rethrown; if no matching transaction is found, the callback can still display a generic processed message.
 
 The receipt is a signed, expiring page that shows every voucher in the purchase. It links back to the RouterOS HotSpot login URL only when that host is private/link-local, the router's management host, or listed in `PORTAL_ALLOWED_LOGIN_HOSTS`. Voucher credentials are never auto-posted to an untrusted URL.
 
@@ -127,7 +127,7 @@ flowchart TD
     A --> B[Choose router and monthly or yearly plan; submit renewal request]
     B --> C[Create pending request with server-selected price snapshot]
     C --> D[Redirect to subscription payment screen]
-    D --> E[Initialize Paystack checkout]
+    D --> E[Initialize Topify checkout]
     E --> F{Payment verified by callback or webhook?}
     F -->|No| G[Request stays pending; subscriber can retry checkout]
     F -->|Yes| H[Activate paid request automatically]
@@ -145,7 +145,7 @@ flowchart TD
     Q -->|No| S[Access remains until expiry]
 ```
 
-Web renewal requests are payment-backed: submitting a request redirects to a Paystack checkout, and a verified payment activates the request automatically. Super-admins can still activate or reject requests manually. The subscription plan is its type: `monthly` (30 days) or `yearly` (365 days). Existing rows default to `monthly`, and the legacy `plan` column mirrors the type. A super-admin sets the price for each type; web requests snapshot that server-selected price and payment uses the same amount. Activation extends from a still-future expiry and ensures only the new record for that router remains active.
+Web renewal requests are payment-backed: submitting a request redirects to a Topify checkout, and a verified payment activates the request automatically. Super-admins can still activate or reject requests manually. The subscription plan is its type: `monthly` (30 days) or `yearly` (365 days). Existing rows default to `monthly`, and the legacy `plan` column mirrors the type. A super-admin sets the price for each type; web requests snapshot that server-selected price and payment uses the same amount. Activation extends from a still-future expiry and ensures only the new record for that router remains active.
 
 ## Regression test cases
 
@@ -199,14 +199,14 @@ Use isolated database fixtures and fake queues/HTTP/router gateways where applic
 | ID | Scenario and steps | Expected result | Coverage |
 |---|---|---|---|
 | PAY-01 | Open the public portal for a router with active mapped and inactive/unmapped plans. | Only active, router-scoped plans with a HotSpot profile mapping are listed. | Existing: `PortalPurchaseFlowTest` |
-| PAY-02 | Submit a public checkout with a successful Paystack initialization response. | Pending purchase, customer, and pending transaction are saved with the expected amount; buyer redirects to the Paystack authorization URL. | Existing: `PortalPurchaseFlowTest` |
-| PAY-03 | Initialize public checkout with a failed/non-success Paystack response. | Transaction is marked failed; the pending purchase becomes failed with a payment failure reason; no vouchers are generated and the portal returns a retryable validation error. | Existing: `PortalPurchaseFlowTest` |
+| PAY-02 | Submit a public checkout with a successful Topify initialization response. | Pending purchase, customer, and pending transaction are saved with the expected amount; buyer redirects to the Topify hosted checkout URL. | Existing: `PortalPurchaseFlowTest` |
+| PAY-03 | Initialize public checkout with a failed/non-success Topify response. | Transaction is marked failed; the pending purchase becomes failed with a payment failure reason; no vouchers are generated and the portal returns a retryable validation error. | Existing: `PortalPurchaseFlowTest` |
 | PAY-04 | Verify a known reference with gateway status `success`. | Transaction becomes successful with verification/payment timestamps; a purchase becomes fulfilled with vouchers queued for provisioning; a paid subscription is activated. | Existing: `PurchaseFulfillmentTest`, `SubscriptionPaymentFlowTest` |
-| PAY-05 | Verify references with `abandoned`, failed, and unknown local transaction outcomes. | Abandoned/failed gateway results update the transaction and revert only a still-pending purchase (cancelled/failed); unknown local reference does not create or alter a transaction. | Existing: `PortalPurchaseFlowTest` covers abandoned; broader cases recommended |
+| PAY-05 | Verify references with `expired`, failed, and unknown local transaction outcomes. | Expired/failed gateway results update the transaction and revert only a still-pending purchase (cancelled/failed); unknown local reference does not create or alter a transaction. | Existing: `PortalPurchaseFlowTest` covers expired; broader cases recommended |
 | PAY-06 | Send a webhook with a configured secret and invalid signature, then with a valid signature and `charge.success`. | Invalid signature receives 401 and performs no verification; valid event triggers server-side verification. | Recommended |
 | PAY-07 | Send the same successful webhook more than once. | Repeated delivery does not create duplicate vouchers or financial effects; fulfilment remains idempotent. | Existing: `PurchaseFulfillmentTest` |
 | PAY-08 | Return a verification error during the browser callback for a reference linked to a purchase. | Error is logged; callback must not report or display the payment as verified. | Recommended; currently logs the error but can display “Payment verified.” |
-| PAY-09 | Follow a signed portal callback with Paystack-appended `reference` and `trxref` query parameters. | Signature validation accepts only those gateway-owned parameters; the purchase is verified and fulfilled. | Existing: `PortalPurchaseFlowTest` |
+| PAY-09 | Follow a signed portal callback with Topify-appended `reference` and `status` query parameters. | Signature validation accepts only those gateway-owned parameters; the purchase is verified and fulfilled. | Existing: `PortalPurchaseFlowTest` |
 | PAY-10 | Open a signed receipt for a fulfilled purchase with two provisioned vouchers and a trusted HotSpot login URL. | Receipt and status JSON expose every voucher, state `ready`, and the validated connect URL; unsigned access is forbidden. | Existing: `PortalPurchaseFlowTest` |
 | PAY-11 | Submit an untrusted external `hotspot_login_url` during checkout. | The URL is not stored or rendered as a connect link; the purchase still proceeds. | Existing: `PortalPurchaseFlowTest` |
 | PAY-12 | Attempt to open the public portal for a disabled or archived router. | Request returns 404 and no plans are sold. | Existing: `PortalPurchaseFlowTest` |
@@ -225,7 +225,7 @@ Use isolated database fixtures and fake queues/HTTP/router gateways where applic
 | SUB-08 | As a super-admin, update monthly/yearly prices via web or API, then request and activate each type. | Prices persist in `settings`, are returned by `/subscription/plans`, and are applied to new requests and activations. | Existing: `SubscriptionPricingServiceTest`, `MobileApiTest` |
 | SUB-09 | As a subscriber, request a renewal for router A, have it approved, then open the router list. | The request stores `router_id`; approval activates that router only; router A becomes reachable while router B stays forbidden until its own subscription is approved. | Existing: `MobileApiTest` router-scoped approval test |
 | SUB-10 | Activate router A while router B has an active subscription and a separate pending request. | Router B remains active; only pending requests covering router A are approved. | Existing: `SubscriptionServiceTest` |
-| SUB-11 | As a subscriber, request a renewal on the web, complete Paystack checkout, and return through the callback or webhook. | The request redirects to the private payment screen; verification creates a linked transaction and activates the request automatically. | Existing: `SubscriptionPaymentFlowTest` |
+| SUB-11 | As a subscriber, request a renewal on the web, complete Topify checkout, and return through the callback or webhook. | The request redirects to the private payment screen; verification creates a linked transaction and activates the request automatically. | Existing: `SubscriptionPaymentFlowTest` |
 
 ### Notifications
 

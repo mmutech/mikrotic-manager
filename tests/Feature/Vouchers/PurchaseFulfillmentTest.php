@@ -13,7 +13,7 @@ use App\Models\Purchase;
 use App\Models\Router;
 use App\Models\RouterPlanProfile;
 use App\Models\Transaction;
-use App\Services\Payments\PaystackService;
+use App\Services\Payments\TopifyService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Http;
@@ -32,7 +32,7 @@ class PurchaseFulfillmentTest extends TestCase
         [$purchase, $transaction] = $this->paidPurchase(quantity: 2);
 
         Http::fake([
-            'https://api.paystack.co/transaction/verify/*' => Http::response([
+            'https://apipay.topify.ng/api/v1/transactions/verify/*' => Http::response([
                 'status' => true,
                 'data' => [
                     'status' => 'success',
@@ -44,7 +44,7 @@ class PurchaseFulfillmentTest extends TestCase
             ]),
         ]);
 
-        app(PaystackService::class)->verify($transaction->reference);
+        app(TopifyService::class)->verify($transaction->reference);
 
         $purchase = $purchase->fresh();
         $this->assertSame(PurchaseStatus::Fulfilled, $purchase->status);
@@ -58,7 +58,7 @@ class PurchaseFulfillmentTest extends TestCase
         $this->assertSame(VoucherLifecycleStatus::Pending, $voucher->lifecycle_status);
         Bus::assertDispatchedTimes(ProvisionVoucherJob::class, 2);
 
-        app(PaystackService::class)->verify($transaction->reference);
+        app(TopifyService::class)->verify($transaction->reference);
 
         $this->assertSame(2, $purchase->fresh()->vouchers()->count());
         Bus::assertDispatchedTimes(ProvisionVoucherJob::class, 2);
@@ -76,7 +76,7 @@ class PurchaseFulfillmentTest extends TestCase
             ->delete();
 
         Http::fake([
-            'https://api.paystack.co/transaction/verify/*' => Http::response([
+            'https://apipay.topify.ng/api/v1/transactions/verify/*' => Http::response([
                 'status' => true,
                 'data' => [
                     'status' => 'success',
@@ -89,7 +89,7 @@ class PurchaseFulfillmentTest extends TestCase
         ]);
 
         try {
-            app(PaystackService::class)->verify($transaction->reference);
+            app(TopifyService::class)->verify($transaction->reference);
             $this->fail('Fulfilment should fail when the plan has no RouterOS profile mapping.');
         } catch (ValidationException) {
             // Expected: the purchase records the failure for a later retry.
@@ -108,7 +108,7 @@ class PurchaseFulfillmentTest extends TestCase
             'hotspot_profile' => 'default',
         ]);
 
-        app(PaystackService::class)->verify($transaction->reference);
+        app(TopifyService::class)->verify($transaction->reference);
 
         $this->assertSame(PurchaseStatus::Fulfilled, $purchase->fresh()->status);
         $this->assertSame(1, $purchase->fresh()->vouchers()->count());
@@ -144,8 +144,8 @@ class PurchaseFulfillmentTest extends TestCase
         ]);
 
         $transaction = Transaction::create([
-            'reference' => 'PSK-PURCHASE-'.strtoupper(bin2hex(random_bytes(6))),
-            'provider' => 'paystack',
+            'reference' => 'TPY-PURCHASE-'.strtoupper(bin2hex(random_bytes(6))),
+            'provider' => 'topify',
             'customer_id' => $customer->getKey(),
             'purchase_id' => $purchase->getKey(),
             'plan_id' => $plan->getKey(),

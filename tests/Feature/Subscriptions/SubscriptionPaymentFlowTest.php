@@ -16,7 +16,7 @@ class SubscriptionPaymentFlowTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_requesting_a_subscription_redirects_to_payment_and_paystack_activates_it(): void
+    public function test_requesting_a_subscription_redirects_to_payment_and_topify_activates_it(): void
     {
         Http::preventStrayRequests();
 
@@ -45,10 +45,10 @@ class SubscriptionPaymentFlowTest extends TestCase
         $requestComponent->assertRedirect(route('subscription.payment', $pending));
 
         Http::fake([
-            'https://api.paystack.co/transaction/initialize' => Http::response([
+            'https://apipay.topify.ng/api/checkout/initialize' => Http::response([
                 'status' => true,
                 'data' => [
-                    'authorization_url' => 'https://checkout.paystack.test/subscription',
+                    'checkout_url' => 'https://apipay.topify.ng/checkout/subscription',
                     'access_code' => 'ACCESS-CODE',
                 ],
             ]),
@@ -59,7 +59,7 @@ class SubscriptionPaymentFlowTest extends TestCase
             ->assertSee('Yearly')
             ->assertSee('Pay NGN')
             ->call('pay')
-            ->assertRedirect('https://checkout.paystack.test/subscription');
+            ->assertRedirect('https://apipay.topify.ng/checkout/subscription');
 
         $transaction = Transaction::query()
             ->where('subscription_id', $pending->getKey())
@@ -68,10 +68,10 @@ class SubscriptionPaymentFlowTest extends TestCase
 
         $this->assertSame(TransactionStatus::Pending, $transaction->status);
         $this->assertSame('subscription', $transaction->metadata['kind']);
-        $this->assertSame('https://checkout.paystack.test/subscription', $transaction->metadata['authorization_url']);
+        $this->assertSame('https://apipay.topify.ng/checkout/subscription', $transaction->metadata['authorization_url']);
 
         Http::fake([
-            'https://api.paystack.co/transaction/verify/*' => Http::response([
+            'https://apipay.topify.ng/api/v1/transactions/verify/*' => Http::response([
                 'status' => true,
                 'data' => [
                     'status' => 'success',
@@ -83,7 +83,7 @@ class SubscriptionPaymentFlowTest extends TestCase
             ]),
         ]);
 
-        $this->get(route('paystack.callback', ['reference' => $transaction->reference]))
+        $this->get(route('topify.callback', ['reference' => $transaction->reference]))
             ->assertRedirect(route('subscriptions.index'));
 
         $this->assertSame('active', $pending->fresh()->status);
@@ -96,10 +96,10 @@ class SubscriptionPaymentFlowTest extends TestCase
         );
     }
 
-    public function test_paystack_webhook_activates_a_subscription_request(): void
+    public function test_topify_webhook_activates_a_subscription_request(): void
     {
         Http::preventStrayRequests();
-        config()->set('services.paystack.webhook_secret', 'webhook-secret');
+        config()->set('services.topify.webhook_secret', 'webhook-secret');
 
         $user = User::factory()->create();
         $user->assignRole('network-admin');
@@ -116,7 +116,7 @@ class SubscriptionPaymentFlowTest extends TestCase
 
         $transaction = Transaction::create([
             'reference' => 'SUB-WEBHOOK-TEST',
-            'provider' => 'paystack',
+            'provider' => 'topify',
             'subscription_id' => $pending->getKey(),
             'router_id' => $router->getKey(),
             'amount' => 10000,
@@ -127,7 +127,7 @@ class SubscriptionPaymentFlowTest extends TestCase
         ]);
 
         Http::fake([
-            'https://api.paystack.co/transaction/verify/*' => Http::response([
+            'https://apipay.topify.ng/api/v1/transactions/verify/*' => Http::response([
                 'status' => true,
                 'data' => [
                     'status' => 'success',
@@ -145,7 +145,7 @@ class SubscriptionPaymentFlowTest extends TestCase
         ];
         $signature = hash_hmac('sha512', json_encode($payload, JSON_THROW_ON_ERROR), 'webhook-secret');
 
-        $this->postJson(route('webhooks.paystack'), $payload, ['X-Paystack-Signature' => $signature])
+        $this->postJson(route('webhooks.topify'), $payload, ['X-Topify-Signature' => $signature])
             ->assertOk();
 
         $this->assertSame('active', $pending->fresh()->status);

@@ -6,7 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Purchase;
 use App\Models\Router;
 use App\Models\Transaction;
-use App\Services\Payments\PaystackService;
+use App\Services\Payments\TopifyService;
 use App\Services\Portal\PortalPurchaseService;
 use App\Support\PortalHotspotContext;
 use Illuminate\Http\JsonResponse;
@@ -50,7 +50,7 @@ class PortalController extends Controller
 
     public function purchase(Request $request, Purchase $purchase, PortalPurchaseService $portal): View
     {
-        abort_unless($request->hasValidSignatureWhileIgnoring(['reference', 'trxref']), 403);
+        abort_unless($request->hasValidSignatureWhileIgnoring(['reference', 'status']), 403);
         $purchase->loadMissing(['plan', 'router', 'transaction', 'vouchers']);
 
         return view('portal.purchase', [
@@ -64,16 +64,16 @@ class PortalController extends Controller
 
     public function status(Request $request, Purchase $purchase, PortalPurchaseService $portal): JsonResponse
     {
-        abort_unless($request->hasValidSignatureWhileIgnoring(['reference', 'trxref']), 403);
+        abort_unless($request->hasValidSignatureWhileIgnoring(['reference', 'status']), 403);
 
         return response()->json($portal->status($purchase));
     }
 
-    public function callback(Request $request, Purchase $purchase, PaystackService $paystack): RedirectResponse
+    public function callback(Request $request, Purchase $purchase, TopifyService $topify): RedirectResponse
     {
-        // Paystack appends reference/trxref to the callback URL, so those
+        // Topify appends reference/status to the callback URL, so those
         // gateway-owned query parameters are excluded from the signature check.
-        abort_unless($request->hasValidSignatureWhileIgnoring(['reference', 'trxref']), 403);
+        abort_unless($request->hasValidSignatureWhileIgnoring(['reference', 'status']), 403);
 
         $reference = $request->query('reference');
 
@@ -85,7 +85,7 @@ class PortalController extends Controller
 
             if ($transaction !== null) {
                 try {
-                    $paystack->verify($reference);
+                    $topify->verify($reference);
                 } catch (\Throwable $e) {
                     report($e);
                 }

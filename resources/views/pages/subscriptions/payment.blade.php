@@ -50,7 +50,7 @@ new #[Layout('layouts::app')] #[Title('Subscription payment')] class extends Com
     <div>
         <a href="{{ route('subscriptions.index') }}" class="text-sm font-semibold text-slate-500 hover:text-slate-700">← Back to subscription</a>
         <h1 class="mt-3 text-2xl font-bold tracking-tight text-slate-900">Complete your subscription payment</h1>
-        <p class="mt-1 text-sm text-slate-500">Pay securely with Paystack to activate this subscription automatically.</p>
+        <p class="mt-1 text-sm text-slate-500">Pay securely with Topify to activate this subscription automatically.</p>
     </div>
 
     <div class="mm-card p-6">
@@ -98,7 +98,7 @@ new #[Layout('layouts::app')] #[Title('Subscription payment')] class extends Com
             @endif
 
             <button type="button" wire:click="pay" wire:loading.attr="disabled" class="mm-btn-primary mt-6 w-full justify-center">
-                <span wire:loading.remove wire:target="pay">Pay {{ $subscription->currency }} {{ number_format((float) $subscription->amount, 2) }} with Paystack</span>
+                <span wire:loading.remove wire:target="pay">Pay {{ $subscription->currency }} {{ number_format((float) $subscription->amount, 2) }} with Topify</span>
                 <span wire:loading wire:target="pay">Opening secure checkout…</span>
             </button>
         @endif

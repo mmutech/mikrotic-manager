@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Str;
 
 /**
- * @extends \Illuminate\Database\Eloquent\Factories\Factory<\App\Models\Transaction>
+ * @extends Factory<Transaction>
  */
 class TransactionFactory extends Factory
 {
@@ -21,9 +21,10 @@ class TransactionFactory extends Factory
         $customer = Customer::factory()->create();
         $plan = Plan::factory()->create();
         $router = Router::factory()->create();
+
         return [
             'reference' => 'TXN-'.strtoupper(Str::random(16)),
-            'provider' => 'paystack',
+            'provider' => 'topify',
             'customer_id' => $customer->id,
             'plan_id' => $plan->id,
             'router_id' => $router->id,

@@ -12,7 +12,7 @@ return new class extends Migration
             $table->id();
             $table->char('public_id', 26)->unique();
             $table->string('reference', 64)->unique();
-            $table->string('provider', 20)->default('paystack');
+            $table->string('provider', 20)->default('topify');
             $table->string('provider_reference', 128)->nullable()->unique();
 
             $table->foreignId('customer_id')->nullable()->constrained()->nullOnDelete();

@@ -1591,7 +1591,7 @@ class MikrotikRouterGatewayTest extends TestCase
             ],
             [
                 'action' => 'allow',
-                'dst-host' => 'checkout.paystack.com',
+                'dst-host' => 'apipay.topify.ng',
                 'dst-port' => '80',
                 'disabled' => 'false',
             ],
@@ -1600,7 +1600,7 @@ class MikrotikRouterGatewayTest extends TestCase
             ...$existingRules,
             [
                 'action' => 'allow',
-                'dst-host' => 'checkout.paystack.com',
+                'dst-host' => 'apipay.topify.ng',
                 'dst-port' => '443',
                 'disabled' => 'false',
             ],
@@ -1650,7 +1650,7 @@ class MikrotikRouterGatewayTest extends TestCase
 
         $this->assertCount(6, $checks);
         $this->assertSame([
-            ['dst-host' => 'checkout.paystack.com', 'dst-port' => '443'],
+            ['dst-host' => 'apipay.topify.ng', 'dst-port' => '443'],
             ['dst-host' => 'billing.example.com', 'dst-port' => '80,443'],
         ], $createdRules);
         $this->assertSame([], array_filter(
@@ -1703,7 +1703,7 @@ class MikrotikRouterGatewayTest extends TestCase
             ->with(HotspotPurchaseWalledGarden::ENDPOINT)
             ->willReturn([[
                 'action' => 'deny',
-                'dst-host' => 'checkout.paystack.com',
+                'dst-host' => 'apipay.topify.ng',
                 'dst-port' => '80,443',
                 'disabled' => 'false',
             ]]);
@@ -1716,7 +1716,7 @@ class MikrotikRouterGatewayTest extends TestCase
         $recorder->expects($this->once())->method('success');
 
         $this->expectException(RouterProbeException::class);
-        $this->expectExceptionMessage('checkout.paystack.com over TCP port 80');
+        $this->expectExceptionMessage('apipay.topify.ng over TCP port 80');
 
         (new MikrotikRouterGateway($connections, $recorder))
             ->configureHotspotPurchaseWalledGarden($router, 'correlation-id');

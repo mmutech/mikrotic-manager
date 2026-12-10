@@ -33,7 +33,7 @@ Operational pages require authentication, active account, and where applicable a
    - `TRUSTED_HOSTS` for custom domains/LAN hosts
    - `MIKROTIK_MANAGEMENT_NETWORKS` for private router management CIDRs
    - `ROUTER_TLS_VERIFY=true` in production
-   - Paystack keys/secrets if payments are used
+   - Topify keys/secrets if payments are used
    - `PORTAL_RECEIPT_LIFETIME_HOURS`, `PORTAL_CALLBACK_LIFETIME_HOURS`, and `PORTAL_ALLOWED_LOGIN_HOSTS` for public captive-portal purchases
 3. Install dependencies and build assets:
    ```powershell
@@ -172,8 +172,8 @@ purchase link with `http://netpilot.com.ng/portal/` and that router's public ID.
 ### 5.6 Guest plan and checkout access
 
 On the router detail page, use **Enable guest access** to allow HotSpot guests
-to browse `netpilot.com.ng` and Paystack's hosted checkout at
-`checkout.paystack.com` before signing in. The router allows only TCP ports 80
+to browse `netpilot.com.ng` and Topify's hosted checkout at
+`apipay.topify.ng` before signing in. The router allows only TCP ports 80
 and 443 for these hosts; this does not provide general internet access. Existing
 rules are preserved. If an active rule may block one of these destinations,
 the app stops and reports the conflict for review rather than changing it. Add
@@ -234,9 +234,9 @@ Voucher lists default to **Pending & Available**. API lifecycle filter accepts c
 1. Open **Subscription**.
 2. Select router and plan/term (monthly/yearly as configured).
 3. Submit request. Renewal window rules may apply.
-4. Pay via Paystack when configured, or wait for super-admin approval depending on flow.
+4. Pay via Topify when configured, or wait for super-admin approval depending on flow.
 
-### 7.3 Paystack verification
+### 7.3 Topify verification
 
 - Callback/webhook verification checks gateway status and validates amount/currency against the local transaction.
 - Amount/currency mismatch leaves transaction pending and logs a verification error.
@@ -250,7 +250,7 @@ Visitors can buy a plan from the public portal without an account. The portal li
    - The router must not be `disabled` or `archived`.
    - The plan must be active and belong to that router.
    - The plan must have a HotSpot profile mapping for that router.
-2. Enable Paystack and set `PAYSTACK_PUBLIC_KEY`, `PAYSTACK_SECRET_KEY`, and `PAYSTACK_WEBHOOK_SECRET`.
+2. Enable Topify and set `TOPIFY_PUBLIC_KEY`, `TOPIFY_SECRET_KEY`, and `TOPIFY_WEBHOOK_SECRET`.
 3. Set `APP_URL` to the public HTTPS URL of NetPilot. On the router detail page, use **Enable guest access** to allow the portal and hosted checkout before HotSpot login.
 4. Configure the captive portal login page:
    - In the router detail page, use **Captive portal HTML files**, select `login.html`, and click **Push to router**.
@@ -258,8 +258,8 @@ Visitors can buy a plan from the public portal without an account. The portal li
    - If the hotspot login host is not a private/link-local address or the router's management host, add it to `PORTAL_ALLOWED_LOGIN_HOSTS`.
 5. Buyer flow:
    - The visitor selects a package and enters name, email, optional phone, and quantity.
-   - NetPilot creates a `pending_payment` purchase and a pending Paystack transaction, then redirects to Paystack.
-   - After payment, Paystack returns to a signed public callback. The callback verifies the gateway amount/currency, marks the purchase paid, generates the voucher(s), and queues provisioning.
+   - NetPilot creates a `pending_payment` purchase and a pending Topify transaction, then redirects to Topify.
+   - After payment, Topify returns to a signed public callback. The callback verifies the gateway amount/currency, marks the purchase paid, generates the voucher(s), and queues provisioning.
    - The signed receipt page shows every voucher code/password, provisioning state, and a **Connect to Wi-Fi** link when the login URL is trusted.
 6. Failure flow:
    - An abandoned or failed payment marks the transaction abandoned/failed and the purchase cancelled/failed.
@@ -270,7 +270,7 @@ Visitors can buy a plan from the public portal without an account. The portal li
    - The receipt page refreshes automatically while provisioning. If provisioning fails, the receipt shows `provisioning_failed` and the purchase reference for support.
 8. Support checks:
    - Use the purchase reference shown on the receipt to find the purchase in **Purchases**.
-   - Check the Paystack transaction, purchase metadata (`payment_failure_reason`, `fulfillment_error`), voucher provisioning error, and queue worker health.
+   - Check the Topify transaction, purchase metadata (`payment_failure_reason`, `fulfillment_error`), voucher provisioning error, and queue worker health.
 
 Signed receipt and status links are bearer links. Do not post them publicly; they expire after `PORTAL_RECEIPT_LIFETIME_HOURS` (24 hours by default). The callback signature is valid for `PORTAL_CALLBACK_LIFETIME_HOURS` (2 hours by default).
 
@@ -309,7 +309,7 @@ Set API base URL in `mobile/.env` (`EXPO_PUBLIC_API_URL`). Android emulator uses
 | Router offline/auth/TLS failure | Host allowlist, DNS/private IP, cert SAN/CA, credentials, port | Follow [ROUTER_SETUP.md](ROUTER_SETUP.md) troubleshooting |
 | Captive portal profile failed | Job verification message, profile exists, RouterOS permissions | Re-discover settings, confirm profile name/methods/cookie lifetime, retry; use generated terminal commands for manual check |
 | Voucher not provisioned | Job status, router reachability, plan/profile mapping | Check router jobs and voucher provisioning errors; retry after fixing router |
-| Payment verified but not fulfilled | Amount/currency mismatch, webhook/callback logs, transaction status | Check `paystack.verify.payment_mismatch` logs and transaction metadata; verify Paystack keys/secrets |
+| Payment verified but not fulfilled | Amount/currency mismatch, webhook/callback logs, transaction status | Check `topify.verify.payment_mismatch` logs and transaction metadata; verify Topify keys/secrets |
 | Public portal link not shown | Placeholder values not replaced, router disabled/archived, no active mapped plans | Edit `public/hotspot/login.html`, confirm router status/plan mapping, re-upload the page |
 | Portal callback returns 403 | Signed callback expired or signature parameters were altered | Check `PORTAL_CALLBACK_LIFETIME_HOURS`, `APP_URL`, trusted hosts/proxy config, and callback logs |
 | Receipt shows `provisioning_failed` | Router unreachable, HotSpot profile missing, voucher job failure | Check queue worker, router job/voucher provisioning error, then retry provisioning |

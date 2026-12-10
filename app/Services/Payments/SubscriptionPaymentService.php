@@ -15,16 +15,16 @@ class SubscriptionPaymentService
 {
     private string $baseUrl;
 
-    private string $secret;
+    private string $public;
 
     public function __construct()
     {
-        $this->baseUrl = (string) config('services.paystack.base_url');
-        $this->secret = (string) config('services.paystack.secret', '');
+        $this->baseUrl = rtrim((string) config('services.topify.base_url', 'https://apipay.topify.ng'), '/');
+        $this->public = (string) config('services.topify.public', '');
     }
 
     /**
-     * Initialize a Paystack checkout for a pending subscription request.
+     * Initialize a Topify checkout for a pending subscription request.
      *
      * @return array{authorization_url: string, access_code: ?string, reference: string, transaction_id: int}
      */
@@ -42,6 +42,10 @@ class SubscriptionPaymentService
 
         if ((float) $subscription->amount <= 0) {
             throw new RuntimeException('This subscription request has no payable amount.');
+        }
+
+        if (strtoupper((string) $subscription->currency) !== 'NGN') {
+            throw new RuntimeException('Topify supports NGN payments only.');
         }
 
         $existing = $subscription->transactions()
@@ -70,7 +74,7 @@ class SubscriptionPaymentService
 
         $transaction = Transaction::create([
             'reference' => $reference,
-            'provider' => 'paystack',
+            'provider' => 'topify',
             'subscription_id' => $subscription->getKey(),
             'router_id' => $subscription->router_id,
             'amount' => $subscription->amount,
@@ -81,14 +85,15 @@ class SubscriptionPaymentService
         ]);
 
         try {
-            $response = Http::withToken($this->secret)
+            $response = Http::withToken($this->public)
                 ->acceptJson()
-                ->post($this->baseUrl.'/transaction/initialize', [
+                ->post($this->baseUrl.'/api/checkout/initialize', [
+                    'public_key' => $this->public,
                     'email' => $user->email,
                     'amount' => (int) round((float) $subscription->amount * 100),
-                    'currency' => strtoupper((string) $subscription->currency),
                     'reference' => $reference,
-                    'callback_url' => route('paystack.callback'),
+                    'customer_name' => $user->name,
+                    'callback_url' => route('topify.callback'),
                     'metadata' => $metadata,
                 ]);
         } catch (Throwable $exception) {
@@ -103,7 +108,7 @@ class SubscriptionPaymentService
         $data = $response->json();
 
         if (! $response->successful() || ! is_array($data) || ! ($data['status'] ?? false)) {
-            $message = is_array($data) ? ($data['message'] ?? 'Paystack initialization failed.') : 'Paystack initialization failed.';
+            $message = is_array($data) ? ($data['message'] ?? 'Topify initialization failed.') : 'Topify initialization failed.';
 
             $transaction->update([
                 'status' => TransactionStatus::Failed,
@@ -113,15 +118,15 @@ class SubscriptionPaymentService
             throw new RuntimeException((string) $message);
         }
 
-        $authorizationUrl = (string) ($data['data']['authorization_url'] ?? '');
+        $authorizationUrl = (string) ($data['data']['checkout_url'] ?? '');
 
         if ($authorizationUrl === '') {
             $transaction->update([
                 'status' => TransactionStatus::Failed,
-                'failure_reason' => 'Paystack did not return an authorization URL.',
+                'failure_reason' => 'Topify did not return a checkout URL.',
             ]);
 
-            throw new RuntimeException('Paystack did not return an authorization URL.');
+            throw new RuntimeException('Topify did not return a checkout URL.');
         }
 
         $transaction->update([

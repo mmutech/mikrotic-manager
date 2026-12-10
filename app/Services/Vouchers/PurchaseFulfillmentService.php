@@ -23,7 +23,7 @@ final class PurchaseFulfillmentService
 
     /**
      * Generate the vouchers for a paid purchase. Safe to call from both the
-     * Paystack callback and webhook; duplicate calls do not duplicate vouchers.
+     * Topify callback and webhook; duplicate calls do not duplicate vouchers.
      *
      * @return Collection<int, Voucher>
      */

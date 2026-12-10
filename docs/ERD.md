@@ -20,11 +20,11 @@
 - `purchases`: customer purchases
 - `vouchers`: generated vouchers with lifecycle and provisioning status (separate)
 - `voucher_usage`: usage tracking
-- `transactions`: payment transactions; `subscription_id` links a Paystack checkout to a subscription renewal request
-- `payment_webhook_events`: Paystack webhooks
+- `transactions`: payment transactions; `subscription_id` links a Topify checkout to a subscription renewal request
+- `payment_webhook_events`: Topify webhooks
 
 ### Billing
-- `subscriptions`: user_id, router_id (the router this subscription covers; null is a grandfathered legacy global subscription only when `metadata.legacy_global` is true), active_router_key (unique key for at most one active subscription per user and router), type (monthly/yearly plan), status (pending/active/expired/approved/rejected), starts_at, expires_at, price/amount snapshot, currency, metadata — required for `network-admin` and `sales-agent` access to their routers. Web renewal requests redirect to a Paystack checkout; a verified payment activates the request automatically. The legacy `plan` column mirrors `type`; prices are admin-managed per type in `settings` (`subscription.price.monthly`, `subscription.price.yearly`)
+- `subscriptions`: user_id, router_id (the router this subscription covers; null is a grandfathered legacy global subscription only when `metadata.legacy_global` is true), active_router_key (unique key for at most one active subscription per user and router), type (monthly/yearly plan), status (pending/active/expired/approved/rejected), starts_at, expires_at, price/amount snapshot, currency, metadata — required for `network-admin` and `sales-agent` access to their routers. Web renewal requests redirect to a Topify checkout; a verified payment activates the request automatically. The legacy `plan` column mirrors `type`; prices are admin-managed per type in `settings` (`subscription.price.monthly`, `subscription.price.yearly`)
 
 ### System
 - `audit_logs`: immutable audit trail

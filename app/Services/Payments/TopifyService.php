@@ -15,30 +15,34 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
+use RuntimeException;
 use Throwable;
 
-class PaystackService
+class TopifyService
 {
     private string $baseUrl;
 
     private string $secret;
 
+    private string $public;
+
     public function __construct(
         private readonly SubscriptionService $subscriptions,
         private readonly PurchaseFulfillmentService $fulfillment,
     ) {
-        $this->baseUrl = config('services.paystack.base_url');
-        $this->secret = config('services.paystack.secret') ?? '';
+        $this->baseUrl = rtrim((string) config('services.topify.base_url', 'https://apipay.topify.ng'), '/');
+        $this->secret = (string) config('services.topify.secret', '');
+        $this->public = (string) config('services.topify.public', '');
     }
 
     public function initialize(Purchase $purchase, ?string $callbackUrl = null): array
     {
         $purchase->loadMissing(['customer', 'plan']);
-        $reference = 'PSK-'.strtoupper(Str::random(16));
+        $reference = 'TPY-'.strtoupper(Str::random(16));
 
         $transaction = Transaction::create([
             'reference' => $reference,
-            'provider' => 'paystack',
+            'provider' => 'topify',
             'customer_id' => $purchase->customer_id,
             'purchase_id' => $purchase->id,
             'plan_id' => $purchase->plan_id,
@@ -53,14 +57,17 @@ class PaystackService
         ]);
 
         try {
-            $response = Http::withToken($this->secret)
+            $this->assertSupportedCurrency($purchase->currency);
+
+            $response = Http::withToken($this->public)
                 ->acceptJson()
-                ->post($this->baseUrl.'/transaction/initialize', [
+                ->post($this->baseUrl.'/api/checkout/initialize', [
+                    'public_key' => $this->public,
                     'email' => $purchase->customer->email ?? 'customer@example.com',
-                    'amount' => (int) round($purchase->total_amount * 100),
-                    'currency' => $purchase->currency,
+                    'amount' => (int) round((float) $purchase->total_amount * 100),
                     'reference' => $reference,
-                    'callback_url' => $callbackUrl ?: route('paystack.callback'),
+                    'customer_name' => $purchase->customer->name ?? null,
+                    'callback_url' => $callbackUrl ?: route('topify.callback'),
                     'metadata' => [
                         'purchase_id' => $purchase->public_id,
                         'plan_id' => $purchase->plan->code,
@@ -78,20 +85,20 @@ class PaystackService
 
         $data = $response->json();
         $data = is_array($data) ? $data : [];
-        $message = (string) ($data['message'] ?? 'Paystack initialization failed.');
+        $message = (string) ($data['message'] ?? 'Topify initialization failed.');
 
         if ($response->successful() && ($data['status'] ?? false)) {
-            $authorizationUrl = (string) ($data['data']['authorization_url'] ?? '');
+            $checkoutUrl = (string) ($data['data']['checkout_url'] ?? '');
 
-            if ($authorizationUrl === '') {
+            if ($checkoutUrl === '') {
                 $transaction->update([
                     'status' => TransactionStatus::Failed,
-                    'failure_reason' => 'Paystack did not return an authorization URL.',
+                    'failure_reason' => 'Topify did not return a checkout URL.',
                     'gateway_response' => $data,
                 ]);
-                $this->revertPurchase($purchase, PurchaseStatus::Failed, 'Paystack did not return an authorization URL.');
+                $this->revertPurchase($purchase, PurchaseStatus::Failed, 'Topify did not return a checkout URL.');
 
-                throw new \RuntimeException('Paystack did not return an authorization URL.');
+                throw new RuntimeException('Topify did not return a checkout URL.');
             }
 
             $transaction->update([
@@ -99,7 +106,7 @@ class PaystackService
             ]);
 
             return [
-                'authorization_url' => $authorizationUrl,
+                'authorization_url' => $checkoutUrl,
                 'access_code' => $data['data']['access_code'] ?? null,
                 'reference' => $reference,
                 'transaction_id' => $transaction->id,
@@ -113,31 +120,35 @@ class PaystackService
         ]);
         $this->revertPurchase($purchase, PurchaseStatus::Failed, $message);
 
-        throw new \RuntimeException($message);
+        throw new RuntimeException($message);
     }
 
     public function verify(string $reference): array
     {
         $response = Http::withToken($this->secret)
             ->acceptJson()
-            ->get($this->baseUrl.'/transaction/verify/'.$reference);
+            ->get($this->baseUrl.'/api/v1/transactions/verify/'.rawurlencode($reference));
 
         $data = $response->json();
 
         $transaction = Transaction::where('reference', $reference)->first();
 
         if (! $transaction) {
-            return ['status' => false, 'data' => $data];
+            return ['status' => false, 'data' => is_array($data) ? $data : []];
         }
 
         if ($response->successful() && is_array($data) && ($data['status'] ?? false)) {
-            $status = $data['data']['status'] ?? 'failed';
+            $payload = is_array($data['data'] ?? null) ? $data['data'] : [];
+            $status = strtolower((string) ($payload['status'] ?? 'failed'));
             $metadata = $transaction->metadata ?? [];
             $metadata['gateway_status'] = $status;
 
-            if ($status === 'success') {
-                $gatewayAmount = $data['data']['amount'] ?? null;
-                $gatewayCurrency = $data['data']['currency'] ?? null;
+            if (in_array($status, ['success', 'successful'], true)) {
+                $gatewayAmount = $payload['amount'] ?? null;
+                // Topify verifies NGN transactions only and does not always echo
+                // the currency, so an absent value is treated as NGN rather
+                // than as a mismatch.
+                $gatewayCurrency = $payload['currency'] ?? 'NGN';
 
                 $amountMatches = is_numeric($gatewayAmount)
                     && (int) $gatewayAmount === (int) round(((float) $transaction->amount) * 100);
@@ -145,7 +156,7 @@ class PaystackService
                     && strtoupper($gatewayCurrency) === strtoupper((string) $transaction->currency);
 
                 // Never activate or fulfil a payment whose gateway amount or
-                // currency does not match what we asked Paystack to charge.
+                // currency does not match what we asked Topify to charge.
                 // Leave the transaction pending so a correct verification can
                 // still succeed and the mismatch stays visible for review.
                 if (! $amountMatches || ! $currencyMatches) {
@@ -153,7 +164,7 @@ class PaystackService
 
                     $transaction->update(['metadata' => $metadata]);
 
-                    Log::warning('paystack.verify.payment_mismatch', [
+                    Log::warning('topify.verify.payment_mismatch', [
                         'reference' => $reference,
                         'expected_amount' => (int) round(((float) $transaction->amount) * 100),
                         'gateway_amount' => $gatewayAmount,
@@ -166,10 +177,10 @@ class PaystackService
 
                 $update = [
                     'status' => TransactionStatus::Paid,
-                    'provider_reference' => $data['data']['reference'] ?? $reference,
+                    'provider_reference' => $payload['reference'] ?? $reference,
                     'paid_at' => now(),
                     'verified_at' => now(),
-                    'channel' => $data['data']['channel'] ?? $transaction->channel,
+                    'channel' => $payload['type'] ?? $transaction->channel,
                     'metadata' => $metadata,
                 ];
 
@@ -201,7 +212,7 @@ class PaystackService
                 if ($subscription && $subscription->status === 'pending') {
                     $this->subscriptions->activatePaid($subscription, $transaction);
                 }
-            } elseif ($status === 'abandoned') {
+            } elseif (in_array($status, ['expired', 'abandoned'], true)) {
                 $update = [
                     'status' => TransactionStatus::Abandoned,
                     'metadata' => $metadata,
@@ -212,12 +223,12 @@ class PaystackService
                 }
 
                 $transaction->update($update);
-                $this->revertPurchase($transaction->purchase, PurchaseStatus::Cancelled, 'Payment was abandoned before completion.');
-            } else {
+                $this->revertPurchase($transaction->purchase, PurchaseStatus::Cancelled, 'Payment expired before completion.');
+            } elseif (in_array($status, ['failed', 'cancelled', 'canceled'], true)) {
                 $update = [
                     'status' => TransactionStatus::Failed,
                     'metadata' => $metadata,
-                    'failure_reason' => $data['data']['gateway_response'] ?? null,
+                    'failure_reason' => $payload['failure_reason'] ?? $data['message'] ?? 'Payment failed.',
                 ];
 
                 if ($transaction->subscription_id === null) {
@@ -226,10 +237,13 @@ class PaystackService
 
                 $transaction->update($update);
                 $this->revertPurchase($transaction->purchase, PurchaseStatus::Failed, $update['failure_reason'] ?? 'Payment failed.');
+            } else {
+                // pending / processing: keep the transaction pending.
+                $transaction->update(['metadata' => $metadata]);
             }
         }
 
-        return $data;
+        return is_array($data) ? $data : [];
     }
 
     public function createPurchase(Customer $customer, Plan $plan, Router $router, int $quantity = 1, array $metadata = []): Purchase
@@ -252,6 +266,13 @@ class PaystackService
             'status' => PurchaseStatus::PendingPayment,
             'metadata' => $metadata,
         ]);
+    }
+
+    private function assertSupportedCurrency(?string $currency): void
+    {
+        if (strtoupper((string) $currency) !== 'NGN') {
+            throw new RuntimeException('Topify supports NGN payments only.');
+        }
     }
 
     private function revertPurchase(?Purchase $purchase, PurchaseStatus $status, ?string $reason): void

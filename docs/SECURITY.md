@@ -21,12 +21,12 @@
 - **Router Operations**: Health probes use read-only endpoints (`/rest/system/identity`, `/rest/system/resource`, `/rest/ip/hotspot/profile`). Registration/name changes write the configured name to `/rest/system/identity`. Authorized administrators can create a bridge, add explicitly selected Ethernet ports, and configure LAN addressing, DHCP, NAT, and firewall rules. These writes require RouterOS `write` permission, which grants broader configuration access than these operations alone. Bridge and network configuration require separate impact confirmations. The network firewall permits new management connections from supplied CIDRs, accepts established traffic, drops other WAN input, and drops new non-dstnat WAN forwarding. An incorrect management CIDR or WAN selection can interrupt connectivity; verify values and review read-back warnings before applying.
 
 ## Payments
-- Paystack webhooks are verified with an HMAC-SHA512 signature over the raw body; requests are rejected when the webhook secret is unset
+- Topify webhooks are verified with an HMAC-SHA512 signature over the raw body; requests are rejected when the webhook secret is unset
 - A successful verification only marks a transaction paid when the gateway amount and currency match the transaction exactly; mismatches stay pending, are logged, and are flagged in transaction metadata for review
 - Payment callbacks never reveal whether an arbitrary reference exists; signed-in users outside a purchase's router scope are sent through the same neutral response
 - Public portal receipts and status endpoints use expiring signed URLs; they are bearer links and must not be shared publicly
 - Public checkout is rate limited and only sells active plans mapped to an available (not disabled/archived) router
-- The signed Paystack callback ignores only gateway-owned `reference`/`trxref` parameters and verifies only a transaction linked to the signed purchase
+- The signed Topify callback ignores only gateway-owned `reference`/`status` parameters and verifies only a transaction linked to the signed purchase
 - Portal connect links accept only private/link-local hosts, the router's management host, or explicitly configured `PORTAL_ALLOWED_LOGIN_HOSTS`; voucher credentials are never auto-posted to an untrusted URL
 - Revenue reporting counts only vouchers with an `active` lifecycle status, not merely provisioned vouchers
 

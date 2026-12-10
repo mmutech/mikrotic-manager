@@ -1,7 +1,7 @@
 # NetPilot Documentation
 
 ## Overview
-NetPilot is a production-ready Laravel 12/13 + Livewire 4 + Tailwind CSS v4 system for managing MikroTik RouterOS 7 routers and data-bundle operations. It provides secure router registration, read-only health monitoring, explicit RouterOS identity synchronization, voucher/purchase workflows, a public captive-portal purchase flow, RBAC, auditing, and Paystack integration.
+NetPilot is a production-ready Laravel 12/13 + Livewire 4 + Tailwind CSS v4 system for managing MikroTik RouterOS 7 routers and data-bundle operations. It provides secure router registration, read-only health monitoring, explicit RouterOS identity synchronization, voucher/purchase workflows, a public captive-portal purchase flow, RBAC, auditing, and Topify integration.
 
 ## Architecture
 - **Backend**: Laravel (PHP 8.5), Eloquent models, policies, jobs, services
@@ -30,7 +30,7 @@ NetPilot is a production-ready Laravel 12/13 + Livewire 4 + Tailwind CSS v4 syst
 
 ### Phase 3 — Provisioning & Payments
 - **Voucher provisioning**: `VoucherProvisioningService` + queued `ProvisionVoucherJob`/`RevokeVoucherJob` against RouterOS hotspot users; lifecycle status kept separate from provisioning status
-- **Paystack**: Hosted checkout initiation, callback verification, HMAC-SHA512 webhook handling, payment recorded independently of provisioning
+- **Topify**: Hosted checkout initiation, callback verification, HMAC-SHA512 webhook handling, payment recorded independently of provisioning
 - **Public portal purchases**: `PortalPurchaseService` + `PortalController` provide router-scoped plan listing, guest checkout, signed callback/receipt/status pages, validated HotSpot return links, and failure rollback before any voucher is generated
 
 ### Phase 4 — Test Coverage
@@ -68,7 +68,7 @@ php artisan test
 - `ROUTER_ALLOW_HTTP`: Enable HTTP on port 80 (default false)
 - `ROUTER_TLS_VERIFY`: Enforce TLS verification
 - `MMUTECH_ADMIN_*`: Bootstrap admin credentials
-- `PAYSTACK_*`: Paystack configuration
+- `TOPIFY_*`: Topify configuration
 - `PORTAL_*`: Signed receipt/callback lifetimes and trusted HotSpot login hosts
 - `QUEUE_CONNECTION`, `CACHE_STORE`, `SESSION_DRIVER`: Queue/cache/session drivers
 

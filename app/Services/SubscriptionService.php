@@ -91,7 +91,7 @@ class SubscriptionService
     }
 
     /**
-     * Activate a subscription request that was paid for through Paystack.
+     * Activate a subscription request that was paid for through Topify.
      * This is idempotent so callbacks and webhooks can both settle safely.
      */
     public function activatePaid(Subscription $subscription, ?Transaction $transaction = null): Subscription

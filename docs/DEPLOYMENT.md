@@ -25,7 +25,7 @@ Configure:
 - `MIKROTIK_MANAGEMENT_NETWORKS` - restrict to your management network
 - `ROUTER_ALLOW_HTTP=false`
 - `ROUTER_TLS_VERIFY=true`
-- Paystack keys and callback/webhook configuration; use the router detail page's **Enable guest access** control to configure and verify the portal/checkout walled garden when using payments
+- Topify keys and callback/webhook configuration; use the router detail page's **Enable guest access** control to configure and verify the portal/checkout walled garden when using payments
 - `PORTAL_RECEIPT_LIFETIME_HOURS`, `PORTAL_CALLBACK_LIFETIME_HOURS`, and `PORTAL_ALLOWED_LOGIN_HOSTS` if selling packages from the public captive portal
 - Push `login.html` from the router detail page; the app inserts that router's public ID into the purchase link
 
@@ -69,7 +69,7 @@ Add to crontab:
 - [ ] Firewall rules limit outbound connections to router management IPs
 - [ ] Queue workers running
 - [ ] Scheduler configured
-- [ ] Paystack webhook secret configured and `charge.success` delivery verified
+- [ ] Topify webhook secret configured and `charge.success` delivery verified
 - [ ] Router detail **Enable guest access** completed and verified for portal sales
 - [ ] `login.html` pushed from the router detail page so the router's public ID is inserted; `PORTAL_ALLOWED_LOGIN_HOSTS` reviewed
 - [ ] Strong admin password set

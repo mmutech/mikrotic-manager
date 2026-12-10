@@ -245,7 +245,7 @@ class RouterSpecificRenewalTest extends TestCase
 
         $transaction = Transaction::create([
             'reference' => 'SUB-ROUTER-B-TEST',
-            'provider' => 'paystack',
+            'provider' => 'topify',
             'subscription_id' => $pending->getKey(),
             'router_id' => $expiredRouter->getKey(),
             'amount' => 1500,
@@ -256,7 +256,7 @@ class RouterSpecificRenewalTest extends TestCase
         ]);
 
         Http::fake([
-            'https://api.paystack.co/transaction/verify/*' => Http::response([
+            'https://apipay.topify.ng/api/v1/transactions/verify/*' => Http::response([
                 'status' => true,
                 'data' => [
                     'status' => 'success',
@@ -269,7 +269,7 @@ class RouterSpecificRenewalTest extends TestCase
         ]);
 
         $this->actingAs($user)
-            ->get(route('paystack.callback', ['reference' => $transaction->reference]))
+            ->get(route('topify.callback', ['reference' => $transaction->reference]))
             ->assertRedirect(route('subscriptions.index'));
 
         $this->assertSame('active', $active->fresh()->status);

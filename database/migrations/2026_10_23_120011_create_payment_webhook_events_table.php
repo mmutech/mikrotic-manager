@@ -10,7 +10,7 @@ return new class extends Migration
     {
         Schema::create('payment_webhook_events', function (Blueprint $table) {
             $table->id();
-            $table->string('provider', 20)->default('paystack');
+            $table->string('provider', 20)->default('topify');
             $table->string('event_key', 128);
             $table->string('event_type', 80);
             $table->string('reference', 64)->nullable()->index();

@@ -8,7 +8,7 @@ final class HotspotPurchaseWalledGarden
 {
     public const HOSTS = [
         'netpilot.com.ng',
-        'checkout.paystack.com',
+        'apipay.topify.ng',
     ];
 
     public const PORTS = [80, 443];

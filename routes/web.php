@@ -1,7 +1,7 @@
 <?php
 
-use App\Http\Controllers\PaystackController;
 use App\Http\Controllers\Portal\PortalController;
+use App\Http\Controllers\TopifyController;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
 
@@ -18,8 +18,8 @@ use Illuminate\Support\Facades\Route;
 
 Route::redirect('/', '/dashboard')->name('home');
 
-Route::get('/paystack/callback', [PaystackController::class, 'callback'])->name('paystack.callback');
-Route::post('/webhooks/paystack', [PaystackController::class, 'webhook'])->name('webhooks.paystack');
+Route::get('/topify/callback', [TopifyController::class, 'callback'])->name('topify.callback');
+Route::post('/webhooks/topify', [TopifyController::class, 'webhook'])->name('webhooks.topify');
 
 Route::middleware('throttle:30,1')->group(function (): void {
     Route::get('/portal/{router:public_id}', [PortalController::class, 'show'])->name('portal.show');

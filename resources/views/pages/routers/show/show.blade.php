@@ -1084,7 +1084,7 @@
                     ></textarea>
                     <p class="mt-1 text-xs text-slate-500">
                         Enter up to {{ \App\Support\HotspotPurchaseWalledGarden::MAX_ADDITIONAL_HOSTS }} domain names,
-                        one per line or comma-separated. The portal and Paystack checkout domains are always included.
+                        one per line or comma-separated. The portal and Topify checkout domains are always included.
                         Enter hostnames only, without a scheme, path, wildcard, or IP address.
                     </p>
                     @error('hotspotPurchaseAdditionalDomains') <p class="mm-error">{{ $message }}</p> @enderror

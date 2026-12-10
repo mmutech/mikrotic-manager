@@ -8,7 +8,7 @@ use App\Models\Router;
 use App\Models\Subscription;
 use App\Models\Transaction;
 use App\Models\User;
-use App\Services\Payments\PaystackService;
+use App\Services\Payments\TopifyService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
@@ -82,14 +82,14 @@ class SecurityHardeningTest extends TestCase
         }
     }
 
-    public function test_paystack_amount_mismatch_does_not_mark_a_transaction_paid(): void
+    public function test_topify_amount_mismatch_does_not_mark_a_transaction_paid(): void
     {
         Http::preventStrayRequests();
 
         [$subscription, $transaction] = $this->pendingSubscriptionTransaction(amount: 10000);
 
         Http::fake([
-            'https://api.paystack.co/transaction/verify/*' => Http::response([
+            'https://apipay.topify.ng/api/v1/transactions/verify/*' => Http::response([
                 'status' => true,
                 'data' => [
                     'status' => 'success',
@@ -100,21 +100,21 @@ class SecurityHardeningTest extends TestCase
             ]),
         ]);
 
-        app(PaystackService::class)->verify($transaction->reference);
+        app(TopifyService::class)->verify($transaction->reference);
 
         $this->assertSame(TransactionStatus::Pending, $transaction->fresh()->status);
         $this->assertSame('amount_mismatch', $transaction->fresh()->metadata['verification_error'] ?? null);
         $this->assertSame('pending', $subscription->fresh()->status);
     }
 
-    public function test_paystack_currency_mismatch_does_not_mark_a_transaction_paid(): void
+    public function test_topify_currency_mismatch_does_not_mark_a_transaction_paid(): void
     {
         Http::preventStrayRequests();
 
         [$subscription, $transaction] = $this->pendingSubscriptionTransaction(amount: 10000);
 
         Http::fake([
-            'https://api.paystack.co/transaction/verify/*' => Http::response([
+            'https://apipay.topify.ng/api/v1/transactions/verify/*' => Http::response([
                 'status' => true,
                 'data' => [
                     'status' => 'success',
@@ -125,21 +125,21 @@ class SecurityHardeningTest extends TestCase
             ]),
         ]);
 
-        app(PaystackService::class)->verify($transaction->reference);
+        app(TopifyService::class)->verify($transaction->reference);
 
         $this->assertSame(TransactionStatus::Pending, $transaction->fresh()->status);
         $this->assertSame('currency_mismatch', $transaction->fresh()->metadata['verification_error'] ?? null);
         $this->assertSame('pending', $subscription->fresh()->status);
     }
 
-    public function test_paystack_verification_without_an_amount_does_not_mark_a_transaction_paid(): void
+    public function test_topify_verification_without_an_amount_does_not_mark_a_transaction_paid(): void
     {
         Http::preventStrayRequests();
 
         [$subscription, $transaction] = $this->pendingSubscriptionTransaction(amount: 10000);
 
         Http::fake([
-            'https://api.paystack.co/transaction/verify/*' => Http::response([
+            'https://apipay.topify.ng/api/v1/transactions/verify/*' => Http::response([
                 'status' => true,
                 'data' => [
                     'status' => 'success',
@@ -149,7 +149,7 @@ class SecurityHardeningTest extends TestCase
             ]),
         ]);
 
-        app(PaystackService::class)->verify($transaction->reference);
+        app(TopifyService::class)->verify($transaction->reference);
 
         $this->assertSame(TransactionStatus::Pending, $transaction->fresh()->status);
         $this->assertSame('amount_mismatch', $transaction->fresh()->metadata['verification_error'] ?? null);
@@ -173,7 +173,7 @@ class SecurityHardeningTest extends TestCase
 
         $transaction = Transaction::create([
             'reference' => 'SUB-SECURITY-'.strtoupper(bin2hex(random_bytes(6))),
-            'provider' => 'paystack',
+            'provider' => 'topify',
             'subscription_id' => $subscription->getKey(),
             'router_id' => $router->getKey(),
             'amount' => $amount,

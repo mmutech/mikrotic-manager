@@ -45,7 +45,7 @@
                     <label>Email<input name="email" type="email" required value="{{ old('email') }}"></label>
                     <label>Phone (optional)<input name="phone" value="{{ old('phone') }}"></label>
                     <label>Quantity<input name="quantity" type="number" min="1" max="10" value="{{ old('quantity', 1) }}"></label>
-                    <button class="btn" type="submit">Pay with Paystack</button>
+                    <button class="btn" type="submit">Pay with Topify</button>
                 </form>
             </div>
         @empty
