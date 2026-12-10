@@ -8,6 +8,7 @@ use App\Jobs\ConfigureRouterHotspotJob;
 use App\Jobs\ConfigureRouterHotspotServerProfileJob;
 use App\Jobs\ConfigureRouterNetworkJob;
 use App\Jobs\CreateRouterHotspotUserProfileJob;
+use App\Jobs\DeleteRouterHotspotUserProfileJob;
 use App\Jobs\EnableRouterHotspotCookieLoginJob;
 use App\Jobs\ResetRouterManagedConfigurationJob;
 use App\Jobs\RestoreRouterConfigurationJob;
@@ -17,6 +18,7 @@ use App\Jobs\UpdateRouterHotspotUserProfileJob;
 use App\Jobs\VerifyRouterNetworkJob;
 use App\Models\Router;
 use App\Models\RouterJob;
+use App\Models\RouterPlanProfile;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\Mikrotik\MikrotikRouterConfigurator;
@@ -185,6 +187,14 @@ new #[Layout('layouts::app')] #[Title('Router')] class extends Component
     public ?string $hotspotProfileExpectedRateLimit = null;
 
     public string $hotspotProfileExpectedSharedUsers = '1';
+
+    public ?string $deletingHotspotProfileId = null;
+
+    public ?string $deletingHotspotProfileName = null;
+
+    public ?string $deletingHotspotProfileExpectedRateLimit = null;
+
+    public string $deletingHotspotProfileExpectedSharedUsers = '1';
 
     /** @var array<int, array{id: ?string, name: string, rate_limit: ?string, shared_users: string}> */
     public array $hotspotUserProfiles = [];
@@ -1406,6 +1416,120 @@ new #[Layout('layouts::app')] #[Title('Router')] class extends Component
         $this->createRouterHotspotUserProfile($jobs, $audit);
     }
 
+    public function openDeleteHotspotProfileConfirmation(string $profileId): void
+    {
+        $this->authorize('update', $this->router);
+
+        $profile = collect($this->hotspotUserProfiles)
+            ->firstWhere('id', $profileId);
+
+        if (! is_array($profile)) {
+            $this->dispatchAlert(
+                'Profile unavailable',
+                'Refresh the router profile list before deleting this profile.',
+                'error',
+            );
+
+            return;
+        }
+
+        if ($this->routerHasPendingJob()) {
+            $this->dispatchAlert(
+                'Operation already queued',
+                'Wait for the current router operation to finish before deleting a Hotspot profile.',
+                'error',
+            );
+
+            return;
+        }
+
+        $this->deletingHotspotProfileId = $profileId;
+        $this->deletingHotspotProfileName = (string) $profile['name'];
+        $this->deletingHotspotProfileExpectedRateLimit = $profile['rate_limit'] ?? null;
+        $this->deletingHotspotProfileExpectedSharedUsers = (string) ($profile['shared_users'] ?? '1');
+        $this->confirmationDialog = 'delete_hotspot_profile';
+    }
+
+    public function deleteRouterHotspotUserProfile(
+        RouterJobService $jobs,
+        AuditLogger $audit,
+    ): void {
+        $this->authorize('update', $this->router);
+
+        $profileId = $this->deletingHotspotProfileId;
+        $profileName = $this->deletingHotspotProfileName;
+
+        if ($profileId === null || $profileName === null) {
+            $this->dispatchAlert(
+                'Profile unavailable',
+                'Refresh the router profile list before deleting this profile.',
+                'error',
+            );
+
+            return;
+        }
+
+        if ($this->routerHasPendingJob()) {
+            $this->dispatchAlert(
+                'Router operation in progress',
+                'Wait for the current router operation to finish before deleting a Hotspot profile.',
+                'error',
+            );
+
+            return;
+        }
+
+        if (RouterPlanProfile::query()
+            ->where('router_id', $this->router->getKey())
+            ->where('hotspot_profile', $profileName)
+            ->exists()) {
+            $this->closeConfirmationDialog();
+            $this->dispatchAlert(
+                'Profile linked to a plan',
+                'This Hotspot user profile is used by a router plan. Unlink it from the plan before deleting it.',
+                'error',
+            );
+
+            return;
+        }
+
+        $configuration = [
+            'profile_id' => $profileId,
+            'profile_name' => $profileName,
+            'expected_rate_limit' => $this->deletingHotspotProfileExpectedRateLimit,
+            'expected_shared_users' => (int) $this->deletingHotspotProfileExpectedSharedUsers,
+        ];
+        $configurationHash = substr(hash('sha256', json_encode($configuration, JSON_THROW_ON_ERROR)), 0, 32);
+
+        $job = $jobs->create(
+            router: $this->router,
+            type: 'delete_hotspot_user_profile',
+            actor: auth()->user(),
+            payload: $configuration,
+            idempotencyKey: 'router-hotspot-user-profile-delete:'.$this->router->getKey().':'.$profileId.':'.$configurationHash,
+        );
+
+        $audit->record(
+            'router.hotspot_user_profile_deletion_queued',
+            $this->router,
+            metadata: [
+                'job_uuid' => $job->uuid,
+                'profile_id' => $profileId,
+                'profile_name' => $profileName,
+            ],
+            actor: auth()->user(),
+        );
+
+        DeleteRouterHotspotUserProfileJob::dispatch(
+            routerId: $this->router->getKey(),
+            routerJobId: $job->getKey(),
+            correlationId: $job->correlation_id,
+        )->afterCommit();
+
+        $this->closeConfirmationDialog();
+        $this->dispatchAlert('HotSpot profile deletion queued', 'The Hotspot user profile will be deleted only after RouterOS confirms it is unused and its settings are unchanged.');
+    }
+
     public function openArchiveConfirmation(): void
     {
         $this->authorize('delete', $this->router);
@@ -1432,6 +1556,10 @@ new #[Layout('layouts::app')] #[Title('Router')] class extends Component
         $this->confirmationMemberId = 0;
         $this->resetConfirmation = '';
         $this->restoreConfirmation = '';
+        $this->deletingHotspotProfileId = null;
+        $this->deletingHotspotProfileName = null;
+        $this->deletingHotspotProfileExpectedRateLimit = null;
+        $this->deletingHotspotProfileExpectedSharedUsers = '1';
         $this->resetErrorBag(['resetConfirmation', 'restoreConfirmation']);
     }
 

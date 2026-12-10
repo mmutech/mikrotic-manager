@@ -1294,16 +1294,28 @@
                                     </span>
                                 </div>
                                 @if (filled($profile['id'] ?? null))
-                                    <button
-                                        type="button"
-                                        wire:click="editRouterHotspotUserProfile(@js($profile['id']))"
-                                        wire:loading.attr="disabled"
-                                        wire:target="editRouterHotspotUserProfile"
-                                        class="mm-btn-secondary shrink-0"
-                                        @disabled($pendingJob !== null)
-                                    >
-                                        Edit profile
-                                    </button>
+                                    <div class="flex shrink-0 flex-wrap gap-2">
+                                        <button
+                                            type="button"
+                                            wire:click="editRouterHotspotUserProfile(@js($profile['id']))"
+                                            wire:loading.attr="disabled"
+                                            wire:target="editRouterHotspotUserProfile"
+                                            class="mm-btn-secondary"
+                                            @disabled($pendingJob !== null)
+                                        >
+                                            Edit profile
+                                        </button>
+                                        <button
+                                            type="button"
+                                            wire:click="openDeleteHotspotProfileConfirmation(@js($profile['id']))"
+                                            wire:loading.attr="disabled"
+                                            wire:target="openDeleteHotspotProfileConfirmation"
+                                            class="mm-btn-danger"
+                                            @disabled($pendingJob !== null)
+                                        >
+                                            Delete profile
+                                        </button>
+                                    </div>
                                 @endif
                             </div>
                         @empty
@@ -1635,6 +1647,8 @@
                             Reset NetPilot-managed configuration?
                         @elseif ($confirmationDialog === 'restore')
                             Restore configuration from .rsc?
+                        @elseif ($confirmationDialog === 'delete_hotspot_profile')
+                            Delete Hotspot user profile?
                         @else
                             Revoke router access?
                         @endif
@@ -1662,6 +1676,8 @@
                                 <input id="restore_confirmation" type="text" wire:model="restoreConfirmation" autocomplete="off" class="mm-input mt-1" placeholder="{{ $hotspotServerName }}">
                                 @error('restoreConfirmation') <p class="mm-error">{{ $message }}</p> @enderror
                             </div>
+                        @elseif ($confirmationDialog === 'delete_hotspot_profile')
+                            <p>Delete <span class="font-mono">{{ $deletingHotspotProfileName }}</span> from RouterOS? This cannot be undone. The profile must not be used by a router plan or assigned to any HotSpot users, and its settings must still match the loaded values.</p>
                         @else
                             <p>Revoke {{ $router->users->firstWhere('id', $confirmationMemberId)?->name ?? 'this staff member' }}'s access to {{ $router->name }}?</p>
                         @endif
@@ -1680,6 +1696,8 @@
                             <button type="button" wire:click="resetManagedConfiguration" wire:loading.attr="disabled" class="mm-btn-danger">Queue managed reset</button>
                         @elseif ($confirmationDialog === 'restore')
                             <button type="button" wire:click="restoreConfiguration" wire:loading.attr="disabled" class="mm-btn-danger">Queue restore</button>
+                        @elseif ($confirmationDialog === 'delete_hotspot_profile')
+                            <button type="button" wire:click="deleteRouterHotspotUserProfile" wire:loading.attr="disabled" class="mm-btn-danger">Queue profile deletion</button>
                         @else
                             <button type="button" wire:click="revokeAccess({{ $confirmationMemberId }})" wire:loading.attr="disabled" class="mm-btn-danger">Revoke access</button>
                         @endif

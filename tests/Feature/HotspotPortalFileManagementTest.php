@@ -28,7 +28,12 @@ class HotspotPortalFileManagementTest extends TestCase
         $gateway = $this->createMock(RouterGateway::class);
         $gateway->expects($this->once())
             ->method('uploadHotspotPortalFile')
-            ->with($router, 'hotspot/login.html', $pushedContents, $this->isType('string'));
+            ->with(
+                $this->callback(fn (Router $configuredRouter): bool => $configuredRouter->is($router)),
+                'hotspot/login.html',
+                $pushedContents,
+                $this->isType('string'),
+            );
         $this->app->instance(RouterGateway::class, $gateway);
 
         $this->actingAs($user);
@@ -74,7 +79,11 @@ class HotspotPortalFileManagementTest extends TestCase
         $gateway = $this->createMock(RouterGateway::class);
         $gateway->expects($this->once())
             ->method('configureHotspotPurchaseWalledGarden')
-            ->with($router, $this->isType('string'), ['billing.example.com'])
+            ->with(
+                $this->callback(fn (Router $configuredRouter): bool => $configuredRouter->is($router)),
+                $this->isType('string'),
+                ['billing.example.com'],
+            )
             ->willReturn([
                 'portal' => ['status' => 'passed', 'message' => 'Portal access verified.'],
             ]);
@@ -103,7 +112,11 @@ class HotspotPortalFileManagementTest extends TestCase
         $gateway = $this->createMock(RouterGateway::class);
         $gateway->expects($this->once())
             ->method('configureHotspotPurchaseWalledGarden')
-            ->with($router, $this->isType('string'), [])
+            ->with(
+                $this->callback(fn (Router $configuredRouter): bool => $configuredRouter->is($router)),
+                $this->isType('string'),
+                [],
+            )
             ->willThrowException(RouterProbeException::configuration('An existing rule blocks checkout.'));
         $this->app->instance(RouterGateway::class, $gateway);
 

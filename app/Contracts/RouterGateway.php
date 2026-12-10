@@ -202,6 +202,22 @@ interface RouterGateway
     ): void;
 
     /**
+     * Delete an existing router-level Hotspot user profile after checking that
+     * its discovered settings are still current and that no HotSpot users are
+     * assigned to it, then verify it is gone from RouterOS.
+     *
+     * @throws RouterProbeException
+     */
+    public function deleteHotspotUserProfile(
+        Router $router,
+        string $profileId,
+        string $profileName,
+        ?string $expectedRateLimit,
+        int $expectedSharedUsers,
+        string $correlationId,
+    ): void;
+
+    /**
      * Export RouterOS configuration to a temporary .rsc file, read it back in
      * chunks, and remove the temporary router file.
      *

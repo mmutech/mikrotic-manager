@@ -350,6 +350,24 @@ not modify voucher user profiles or plan mappings. If verification fails, treat
 the router as not confirmed: inspect the job error, review RouterOS state, and
 retry only after correcting the cause.
 
+### Router-level HotSpot user profiles
+
+Use **Router profiles** on the router detail page to create, edit, or delete
+RouterOS HotSpot user profiles without changing plan mappings automatically.
+
+1. Click **Refresh profiles** to read the current profiles from RouterOS.
+2. Use **Show profile form** to create a profile with an optional upload and
+   download rate limit and a shared-user limit.
+3. Use **Edit profile** to queue a verified update. Existing profile names cannot
+   be renamed.
+4. Use **Delete profile** and confirm to queue deletion.
+
+Deletion is refused when the profile is linked to a router plan, is assigned to
+any HotSpot user, or has changed since the profile list was loaded. Unlink the
+plan or reassign the users first, then refresh the profile list and try again.
+The queued job verifies that RouterOS no longer returns the profile before it is
+marked successful.
+
 The registering user receives access automatically. A super administrator can
 grant access to other staff from the router detail page.
 

@@ -1012,6 +1012,89 @@ class MikrotikRouterGatewayTest extends TestCase
         );
     }
 
+    public function test_it_deletes_and_verifies_a_standalone_hotspot_user_profile(): void
+    {
+        $router = new Router(['name' => 'Branch Router']);
+        $profileReads = 0;
+        $client = $this->createMock(Client::class);
+        $client->expects($this->exactly(3))
+            ->method('get')
+            ->willReturnCallback(function (string $endpoint) use (&$profileReads): array {
+                if ($endpoint === '/rest/ip/hotspot/user/profile') {
+                    $profileReads++;
+
+                    return $profileReads === 1 ? [[
+                        '.id' => '*1',
+                        'name' => 'staff-access',
+                        'rate-limit' => '512k/2048k',
+                        'shared-users' => '2',
+                    ]] : [];
+                }
+
+                return [];
+            });
+        $client->expects($this->once())
+            ->method('delete')
+            ->with('/rest/ip/hotspot/user/profile/%2A1')
+            ->willReturn([]);
+
+        $connections = $this->createMock(RouterConnectionFactory::class);
+        $connections->expects($this->once())->method('make')->with($router)->willReturn($client);
+
+        $recorder = $this->createMock(RouterApiRecorder::class);
+        $recorder->expects($this->exactly(4))->method('success');
+
+        (new MikrotikRouterGateway($connections, $recorder))->deleteHotspotUserProfile(
+            $router,
+            '*1',
+            'staff-access',
+            '512k/2048k',
+            2,
+            'correlation-id',
+        );
+    }
+
+    public function test_it_refuses_to_delete_a_hotspot_user_profile_assigned_to_users(): void
+    {
+        $router = new Router(['name' => 'Branch Router']);
+        $client = $this->createMock(Client::class);
+        $client->expects($this->exactly(2))
+            ->method('get')
+            ->willReturnCallback(fn (string $endpoint): array => match ($endpoint) {
+                '/rest/ip/hotspot/user/profile' => [[
+                    '.id' => '*1',
+                    'name' => 'staff-access',
+                    'rate-limit' => '512k/2048k',
+                    'shared-users' => '2',
+                ]],
+                '/rest/ip/hotspot/user' => [[
+                    '.id' => '*2',
+                    'name' => 'staff-01',
+                    'profile' => 'staff-access',
+                ]],
+                default => [],
+            });
+        $client->expects($this->never())->method('delete');
+
+        $connections = $this->createMock(RouterConnectionFactory::class);
+        $connections->expects($this->once())->method('make')->with($router)->willReturn($client);
+
+        $recorder = $this->createMock(RouterApiRecorder::class);
+        $recorder->expects($this->exactly(2))->method('success');
+
+        $this->expectException(RouterProbeException::class);
+        $this->expectExceptionMessage('assigned to 1 HotSpot user(s)');
+
+        (new MikrotikRouterGateway($connections, $recorder))->deleteHotspotUserProfile(
+            $router,
+            '*1',
+            'staff-access',
+            '512k/2048k',
+            2,
+            'correlation-id',
+        );
+    }
+
     public function test_it_creates_and_verifies_the_managed_hotspot_server(): void
     {
         $router = new Router(['name' => 'Branch Router', 'identity' => 'JEDC-HQ']);

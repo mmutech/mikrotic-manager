@@ -1386,6 +1386,78 @@ class MikrotikRouterGateway implements RouterGateway
         }
     }
 
+    public function deleteHotspotUserProfile(
+        Router $router,
+        string $profileId,
+        string $profileName,
+        ?string $expectedRateLimit,
+        int $expectedSharedUsers,
+        string $correlationId,
+    ): void {
+        if (preg_match('/\A\*[0-9A-Fa-f]+\z/', $profileId) !== 1) {
+            throw RouterProbeException::configuration('The Hotspot profile identifier is invalid.');
+        }
+
+        if (preg_match('/\A[A-Za-z0-9][A-Za-z0-9._-]{0,63}\z/', $profileName) !== 1) {
+            throw RouterProbeException::configuration('The Hotspot profile name must use 1 to 64 letters, numbers, dots, underscores, or hyphens.');
+        }
+
+        if ($expectedSharedUsers < 1) {
+            throw RouterProbeException::configuration('The Hotspot profile shared-user limit must be at least one.');
+        }
+
+        $expectedSpeeds = $this->hotspotProfileSpeeds($expectedRateLimit);
+
+        $client = $this->connections->make($router);
+        $endpoint = '/rest/ip/hotspot/user/profile';
+        $profiles = $this->getRows($client, $router, $endpoint, $correlationId);
+        $current = $this->findHotspotUserProfileById($profiles, $profileId, $profileName);
+
+        if ($current === null) {
+            throw RouterProbeException::configuration(
+                "The Hotspot user profile {$profileName} no longer exists on this router. Refresh the profile list and try again."
+            );
+        }
+
+        $currentSpeeds = $this->hotspotProfileSpeeds($this->stringOrNull($current['rate-limit'] ?? null));
+        $currentSharedUsers = $this->stringOrNull($current['shared-users'] ?? null) ?? '1';
+
+        if (
+            $currentSpeeds !== $expectedSpeeds
+            || $currentSharedUsers !== (string) $expectedSharedUsers
+        ) {
+            throw RouterProbeException::configuration(
+                "The Hotspot user profile {$profileName} changed after it was loaded. Refresh the profile list and try again."
+            );
+        }
+
+        $assignedUsers = $this->matchingRowCount(
+            $this->getRows($client, $router, '/rest/ip/hotspot/user', $correlationId),
+            fn (array $row): bool => $this->stringOrNull($row['profile'] ?? null) === $profileName,
+        );
+
+        if ($assignedUsers > 0) {
+            throw RouterProbeException::configuration(
+                "The Hotspot user profile {$profileName} is assigned to {$assignedUsers} HotSpot user(s). Reassign or remove those users before deleting the profile."
+            );
+        }
+
+        $this->delete(
+            $client,
+            $router,
+            $endpoint.'/'.rawurlencode($profileId),
+            $correlationId,
+        );
+
+        $profiles = $this->getRows($client, $router, $endpoint, $correlationId);
+
+        if ($this->findHotspotUserProfileById($profiles, $profileId, $profileName) !== null) {
+            throw RouterProbeException::configuration(
+                "RouterOS did not confirm deletion of the Hotspot user profile {$profileName}."
+            );
+        }
+    }
+
     public function exportConfiguration(Router $router, string $fileName, string $correlationId): array
     {
         $this->assertConfigurationFileName($fileName);

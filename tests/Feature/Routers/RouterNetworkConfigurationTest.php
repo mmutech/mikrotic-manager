@@ -5,10 +5,13 @@ namespace Tests\Feature\Routers;
 use App\Contracts\RouterGateway;
 use App\Jobs\ConfigureRouterNetworkJob;
 use App\Jobs\CreateRouterHotspotUserProfileJob;
+use App\Jobs\DeleteRouterHotspotUserProfileJob;
 use App\Jobs\EnableRouterHotspotCookieLoginJob;
 use App\Jobs\UpdateRouterHotspotUserProfileJob;
+use App\Models\Plan;
 use App\Models\Router;
 use App\Models\RouterJob;
+use App\Models\RouterPlanProfile;
 use App\Models\User;
 use App\Services\Mikrotik\MikrotikRouterConfigurator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -532,5 +535,89 @@ class RouterNetworkConfigurationTest extends TestCase
             'rate_limit' => '1024k/4096k',
             'shared_users' => 3,
         ], $routerJob->payload);
+    }
+
+    public function test_it_queues_a_request_to_delete_a_discovered_hotspot_user_profile(): void
+    {
+        $user = User::factory()->create();
+        $user->assignRole('super-admin');
+        $router = Router::factory()->create();
+        $gateway = $this->createMock(RouterGateway::class);
+        $gateway->method('hotspotUserProfiles')->willReturn([
+            [
+                'id' => '*1',
+                'name' => 'staff-access',
+                'rate_limit' => '512k/2048k',
+                'shared_users' => '2',
+            ],
+        ]);
+        $this->app->instance(RouterGateway::class, $gateway);
+        Bus::fake();
+
+        $this->actingAs($user);
+
+        Livewire::test('pages::routers.show', ['router' => $router])
+            ->call('discoverRouterHotspotUserProfiles')
+            ->call('openDeleteHotspotProfileConfirmation', '*1')
+            ->assertSet('confirmationDialog', 'delete_hotspot_profile')
+            ->assertSet('deletingHotspotProfileId', '*1')
+            ->assertSet('deletingHotspotProfileName', 'staff-access')
+            ->assertSee('Delete Hotspot user profile?')
+            ->call('deleteRouterHotspotUserProfile')
+            ->assertSet('confirmationDialog', '')
+            ->assertHasNoErrors()
+            ->assertDispatched('app-alert');
+
+        Bus::assertDispatched(DeleteRouterHotspotUserProfileJob::class);
+
+        $routerJob = RouterJob::query()
+            ->where('router_id', $router->getKey())
+            ->where('type', 'delete_hotspot_user_profile')
+            ->firstOrFail();
+
+        $this->assertEquals([
+            'profile_id' => '*1',
+            'profile_name' => 'staff-access',
+            'expected_rate_limit' => '512k/2048k',
+            'expected_shared_users' => 2,
+        ], $routerJob->payload);
+    }
+
+    public function test_it_refuses_to_delete_a_hotspot_user_profile_linked_to_a_router_plan(): void
+    {
+        $user = User::factory()->create();
+        $user->assignRole('super-admin');
+        $router = Router::factory()->create();
+        RouterPlanProfile::query()->create([
+            'router_id' => $router->getKey(),
+            'plan_id' => Plan::factory()->create()->getKey(),
+            'hotspot_profile' => 'staff-access',
+        ]);
+        $gateway = $this->createMock(RouterGateway::class);
+        $gateway->method('hotspotUserProfiles')->willReturn([
+            [
+                'id' => '*1',
+                'name' => 'staff-access',
+                'rate_limit' => '512k/2048k',
+                'shared_users' => '2',
+            ],
+        ]);
+        $this->app->instance(RouterGateway::class, $gateway);
+        Bus::fake();
+
+        $this->actingAs($user);
+
+        Livewire::test('pages::routers.show', ['router' => $router])
+            ->call('discoverRouterHotspotUserProfiles')
+            ->call('openDeleteHotspotProfileConfirmation', '*1')
+            ->call('deleteRouterHotspotUserProfile')
+            ->assertSet('confirmationDialog', '')
+            ->assertDispatched('app-alert');
+
+        Bus::assertNotDispatched(DeleteRouterHotspotUserProfileJob::class);
+        $this->assertDatabaseMissing('router_jobs', [
+            'router_id' => $router->getKey(),
+            'type' => 'delete_hotspot_user_profile',
+        ]);
     }
 }
