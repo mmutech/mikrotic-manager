@@ -51,11 +51,11 @@
         <div id="voucherBox" style="{{ count($status['vouchers']) > 0 ? '' : 'display:none' }}">
             @foreach ($status['vouchers'] as $index => $voucher)
                 <div class="voucher">
-                    <h2>Voucher {{ $index + 1 }}</h2>
+                    <!-- <h2>Voucher {{ $index + 1 }}</h2> -->
                     <div class="label">Voucher code</div>
                     <div class="code">{{ $voucher['username'] }}</div>
-                    <div class="label">Password</div>
-                    <div class="code">{{ $voucher['password'] }}</div>
+                    <!-- <div class="label">Password</div>
+                    <div class="code">{{ $voucher['password'] }}</div> -->
                     <div class="muted">{{ $voucher['provisioning_label'] }} · {{ $voucher['lifecycle_label'] }}</div>
                 </div>
             @endforeach

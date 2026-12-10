@@ -12,6 +12,7 @@ use App\Models\Router;
 use App\Models\Subscription;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\Payments\SubscriptionPaymentService;
 use App\Services\SubscriptionPricingService;
 use App\Services\SubscriptionService;
 use App\Support\Roles;
@@ -23,6 +24,7 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
+use Throwable;
 
 class SubscriptionController extends Controller
 {
@@ -183,6 +185,51 @@ class SubscriptionController extends Controller
                 'name' => $router->name,
             ],
         ], 'Renewal request submitted.', SymfonyResponse::HTTP_CREATED);
+    }
+
+    /**
+     * Start (or resume) the Topify checkout for a pending subscription request
+     * so the mobile app can send the subscriber straight to payment.
+     */
+    public function initializePayment(
+        Request $request,
+        Subscription $subscription,
+        SubscriptionPaymentService $payments,
+    ): JsonResponse {
+        /** @var User $user */
+        $user = $request->user();
+
+        abort_unless((int) $subscription->user_id === (int) $user->getKey(), 403);
+
+        if ($subscription->status !== 'pending') {
+            throw ValidationException::withMessages([
+                'subscription' => 'Only a pending subscription request can be paid.',
+            ]);
+        }
+
+        if ((string) config('services.topify.public') === '') {
+            throw ValidationException::withMessages([
+                'payment' => 'Online payment is not configured yet. Contact support.',
+            ]);
+        }
+
+        try {
+            $checkout = $payments->initialize($subscription, $user);
+        } catch (Throwable $exception) {
+            report($exception);
+
+            throw ValidationException::withMessages([
+                'payment' => 'The payment page could not be opened. Please try again.',
+            ]);
+        }
+
+        return $this->json([
+            'payment' => [
+                'authorization_url' => (string) $checkout['authorization_url'],
+                'reference' => (string) $checkout['reference'],
+                'transaction_id' => $checkout['transaction_id'],
+            ],
+        ], 'Payment initialized.');
     }
 
     public function index(Request $request): AnonymousResourceCollection

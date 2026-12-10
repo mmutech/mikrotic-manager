@@ -55,6 +55,7 @@ Route::prefix('v1')
                 Route::get('/plans', [SubscriptionController::class, 'plans'])->name('plans');
                 Route::get('/routers', [SubscriptionController::class, 'availableRouters'])->name('routers');
                 Route::post('/request', [SubscriptionController::class, 'requestRenewal'])->name('request');
+                Route::post('/{subscription}/payment', [SubscriptionController::class, 'initializePayment'])->name('payment');
             });
 
             Route::prefix('subscriptions')->name('subscriptions.')->group(function (): void {

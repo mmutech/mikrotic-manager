@@ -1,5 +1,6 @@
 import { View } from 'react-native';
 import { useEffect, useState } from 'react';
+import * as WebBrowser from 'expo-web-browser';
 
 import { api } from '@/src/api/endpoints';
 import {
@@ -21,7 +22,7 @@ import { useAction } from '@/src/hooks/useAction';
 import { useLocalPagination } from '@/src/hooks/useLocalPagination';
 import { useResource } from '@/src/hooks/useResource';
 import { formatDate, formatMoney, humanize, statusTone } from '@/src/format';
-import type { SubscriptionRouterState } from '@/src/types';
+import type { Identifier, SubscriptionRouterState } from '@/src/types';
 
 export default function SubscriptionScreen() {
   const [notice, setNotice] = useState<string | null>(null);
@@ -33,6 +34,11 @@ export default function SubscriptionScreen() {
     const result = await api.subscription.requestRenewal({ type, router_id: routerId });
     await resource.reload();
     return result;
+  });
+  const payment = useAction(async (subscriptionId: Identifier) => {
+    const checkout = await api.subscription.initializePayment(subscriptionId);
+
+    return WebBrowser.openBrowserAsync(checkout.authorization_url);
   });
 
   const data = resource.data;
@@ -75,11 +81,21 @@ export default function SubscriptionScreen() {
   async function submitRequest(): Promise<void> {
     const result = await request.run();
 
+    if (!result) return;
+
     setNotice(
-      result
-        ? `${result.plan?.label ?? result.subscription.type_label} request for ${result.router?.name ?? selectedRouter?.name ?? 'the selected router'} submitted at ${formatMoney(result.subscription.price, result.subscription.currency)}. An administrator will activate it.`
-        : 'The subscription request could not be submitted.',
+      `${result.plan?.label ?? result.subscription.type_label} request for ${result.router?.name ?? selectedRouter?.name ?? 'the selected router'} submitted at ${formatMoney(result.subscription.price, result.subscription.currency)}. Opening the payment platform…`,
     );
+    await openPayment(result.subscription.id);
+  }
+
+  async function openPayment(subscriptionId: Identifier): Promise<void> {
+    const result = await payment.run(subscriptionId);
+
+    if (result) {
+      setNotice('Complete your subscription payment in the payment platform.');
+      await resource.reload();
+    }
   }
 
   const expiringSoonRouters = routerStates.filter((router) => router.expiring_soon || router.status === 'expiring_soon');
@@ -112,6 +128,8 @@ export default function SubscriptionScreen() {
           <InfoRow label="Result" value={notice} />
         </Card>
       ) : null}
+      {payment.pending ? <LoadingState label="Opening payment platform…" /> : null}
+      {payment.error ? <ErrorState message={payment.error.message} /> : null}
 
       {resource.loading && !data ? <LoadingState label="Loading subscription…" /> : null}
       {resource.error ? (
@@ -219,7 +237,7 @@ export default function SubscriptionScreen() {
                   <Button
                     label={selectedRouter?.expiring_soon ? 'Renew early' : 'Request renewal'}
                     disabled={!selectedRouter || plans.loading || planOptions.length === 0}
-                    loading={request.pending}
+                    loading={request.pending || payment.pending}
                     onPress={() => void submitRequest()}
                   />
                   {request.error ? <ErrorState message={request.error.message} /> : null}
@@ -238,7 +256,19 @@ export default function SubscriptionScreen() {
                     <ListRow
                       title={item.item.type_label}
                       subtitle={`${formatMoney(item.item.price, item.item.currency)} · ${formatDate(item.item.starts_at ?? item.item.created_at)} → ${formatDate(item.item.expires_at)}`}
-                      trailing={<Badge label={humanize(item.item.status)} tone={statusTone(item.item.status)} />}
+                      trailing={
+                        <View style={{ alignItems: 'flex-end' }}>
+                          <Badge label={humanize(item.item.status)} tone={statusTone(item.item.status)} />
+                          {item.item.status === 'pending' ? (
+                            <Button
+                              label="Continue payment"
+                              compact
+                              loading={payment.pending}
+                              onPress={() => void openPayment(item.item.id)}
+                            />
+                          ) : null}
+                        </View>
+                      }
                     />
                   )}
                   loading={false}

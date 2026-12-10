@@ -175,6 +175,23 @@ export const api = {
         body: input,
       });
     },
+    async initializePayment(id: Identifier): Promise<{
+      authorization_url: string;
+      reference: string;
+      transaction_id: Identifier;
+    }> {
+      const response = await apiClient.data<{
+        payment: {
+          authorization_url: string;
+          reference: string;
+          transaction_id: Identifier;
+        };
+      }>(`/subscription/${segment(id)}/payment`, {
+        method: 'POST',
+      });
+
+      return response.payment;
+    },
     index(params?: QueryParams): Promise<ListResult<User>> {
       return apiClient.list<User>('/subscriptions', params);
     },

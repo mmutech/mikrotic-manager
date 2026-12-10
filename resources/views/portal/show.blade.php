@@ -42,7 +42,7 @@
                         <input type="hidden" name="hotspot_orig_url" value="{{ $hotspot['orig_url'] ?? '' }}">
                     @endif
                     <label>Name<input name="name" required value="{{ old('name') }}"></label>
-                    <label>Email<input name="email" type="email" required value="{{ old('email') }}"></label>
+                    <label>Email (optional)<input name="email" type="email" value="{{ old('email') }}"></label>
                     <label>Phone (optional)<input name="phone" value="{{ old('phone') }}"></label>
                     <label>Quantity<input name="quantity" type="number" min="1" max="10" value="{{ old('quantity', 1) }}"></label>
                     <button class="btn" type="submit">Pay with Topify</button>
