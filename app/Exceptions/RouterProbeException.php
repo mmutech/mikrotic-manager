@@ -19,8 +19,11 @@ class RouterProbeException extends \RuntimeException
     {
         $message = $exception->getMessage();
         $lower = strtolower($message);
+        $missingResourceIdentifier = str_contains($lower, 'missing or invalid resource identifier')
+            || str_contains(strtolower($routerOsDetail ?? ''), 'missing or invalid resource identifier');
 
         $category = match (true) {
+            $missingResourceIdentifier => RouterErrorCategory::Authorization,
             str_contains($lower, 'authentication failed'),
             str_contains($lower, 'http 401') => RouterErrorCategory::Authentication,
             str_contains($lower, 'http 403'),
@@ -44,6 +47,10 @@ class RouterProbeException extends \RuntimeException
 
         if ($routerOsDetail !== null && $routerOsDetail !== '' && ! str_contains($message, $routerOsDetail)) {
             $message .= ' RouterOS response: '.$routerOsDetail;
+        }
+
+        if ($missingResourceIdentifier) {
+            $message .= ' Check that the RouterOS REST user has the write policy and that the resource ID is current.';
         }
 
         return new self($message, $category, $exception);

@@ -447,6 +447,14 @@ is for recurring health checks.
 - Use the credentials on the router, not an existing application login.
 - Check for typos in the hostname, port, or password.
 
+### Authorization failure or “missing or invalid resource identifier”
+
+- Confirm the RouterOS REST user's group has `read`, `write`, and `rest-api`
+  policies. `write` is required for profile deletion and other configuration
+  changes; RouterOS can report a missing or invalid resource identifier when
+  a write request lacks that policy.
+- Confirm the profile still exists and refresh the profile list before retrying.
+
 ### TLS failure
 
 - Confirm `www-ssl` is enabled.

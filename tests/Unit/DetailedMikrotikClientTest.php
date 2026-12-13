@@ -55,6 +55,22 @@ class DetailedMikrotikClientTest extends TestCase
         );
     }
 
+    public function test_it_identifies_missing_resource_identifier_errors_as_authorization_failures(): void
+    {
+        $exception = MikrotikException::apiError('400', 400);
+
+        $probeException = RouterProbeException::fromThrowable(
+            $exception,
+            'missing or invalid resource identifier - Bad Request - 400',
+        );
+
+        $this->assertSame('authorization', $probeException->category->value);
+        $this->assertStringContainsString(
+            'Check that the RouterOS REST user has the write policy',
+            $probeException->getMessage(),
+        );
+    }
+
     private function clientWithCapturedResponse(string $response): TestDetailedMikrotikClient
     {
         $client = new TestDetailedMikrotikClient;
