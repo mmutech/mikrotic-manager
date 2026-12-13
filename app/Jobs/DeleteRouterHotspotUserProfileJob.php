@@ -70,7 +70,7 @@ class DeleteRouterHotspotUserProfileJob implements ShouldQueue
             ! is_string($profileId)
             || preg_match('/\A\*[0-9A-Fa-f]+\z/', $profileId) !== 1
             || ! is_string($profileName)
-            || preg_match('/\A[A-Za-z0-9][A-Za-z0-9._-]{0,63}\z/', $profileName) !== 1
+            || $profileName === ''
             || $expectedSharedUsers === null
         ) {
             $jobs->markFailed($job, 'Hotspot user profile deletion configuration is invalid or incomplete.');

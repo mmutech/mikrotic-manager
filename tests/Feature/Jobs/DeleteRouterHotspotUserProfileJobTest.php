@@ -22,7 +22,7 @@ class DeleteRouterHotspotUserProfileJobTest extends TestCase
         $router = Router::factory()->create();
         $routerJob = $this->createRouterJob($router, [
             'profile_id' => '*1',
-            'profile_name' => 'staff-access',
+            'profile_name' => 'staff access',
             'expected_rate_limit' => '512k/2048k',
             'expected_shared_users' => 2,
         ]);
@@ -32,7 +32,7 @@ class DeleteRouterHotspotUserProfileJobTest extends TestCase
             ->with(
                 $this->callback(fn (Router $configuredRouter): bool => $configuredRouter->is($router)),
                 '*1',
-                'staff-access',
+                'staff access',
                 '512k/2048k',
                 2,
                 $routerJob->correlation_id,

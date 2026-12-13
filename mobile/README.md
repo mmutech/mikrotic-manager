@@ -66,7 +66,7 @@ Native changes still require a new build: adding/removing native packages, `app.
 - Voucher list, stats, detail, live RouterOS usage, generate, provision/revoke, and bulk actions
 - Voucher lifecycle (`Available` → `Active` → `Exhausted`/`Expired`) shown separately from live connection (`Connected`/`Disconnected`/`Unknown`)
 - Router status and permission-scoped reports
-- Account/subscription management for admins
+- Account/subscription management for admins, including automatic Topify checkout when a renewal is requested and **Pay now** to retry a pending request
 - Bluetooth printer selection, connection status, and 58mm/80mm paper width
 
 ## Voucher printing

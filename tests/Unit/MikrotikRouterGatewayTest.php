@@ -1025,7 +1025,7 @@ class MikrotikRouterGatewayTest extends TestCase
 
                     return $profileReads === 1 ? [[
                         '.id' => '*1',
-                        'name' => 'staff-access',
+                        'name' => 'staff access',
                         'rate-limit' => '512k/2048k',
                         'shared-users' => '2',
                     ]] : [];
@@ -1047,7 +1047,7 @@ class MikrotikRouterGatewayTest extends TestCase
         (new MikrotikRouterGateway($connections, $recorder))->deleteHotspotUserProfile(
             $router,
             '*1',
-            'staff-access',
+            'staff access',
             '512k/2048k',
             2,
             'correlation-id',

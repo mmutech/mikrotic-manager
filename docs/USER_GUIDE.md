@@ -291,7 +291,7 @@ npm install
 npm run start
 ```
 
-Set API base URL in `mobile/.env` (`EXPO_PUBLIC_API_URL`). Android emulator uses `http://10.0.2.2:8000/api/v1`.
+Set API base URL in `mobile/.env` (`EXPO_PUBLIC_API_BASE_URL`). Android emulator uses `http://10.0.2.2:8000/api/v1`.
 
 ### 9.2 Mobile checks
 
@@ -299,6 +299,7 @@ Set API base URL in `mobile/.env` (`EXPO_PUBLIC_API_URL`). Android emulator uses
 - Pull to refresh on list/home screens.
 - Verify vouchers default to Pending & Available.
 - Verify revenue labels indicate active vouchers.
+- Submitting a subscription renewal opens the Topify checkout automatically; a pending request in **Request history** has **Pay now** to reopen or retry payment.
 - Native push/Bluetooth printing require EAS dev build and real device.
 
 ## 10. Troubleshooting

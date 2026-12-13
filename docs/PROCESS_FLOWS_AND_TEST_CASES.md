@@ -126,7 +126,7 @@ flowchart TD
     P[Super-admin sets monthly and yearly prices] --> A[Subscriber opens subscription page]
     A --> B[Choose router and monthly or yearly plan; submit renewal request]
     B --> C[Create pending request with server-selected price snapshot]
-    C --> D[Redirect to subscription payment screen]
+    C --> D[Web: payment screen. Mobile: open hosted checkout]
     D --> E[Initialize Topify checkout]
     E --> F{Payment verified by callback or webhook?}
     F -->|No| G[Request stays pending; subscriber can retry checkout]
@@ -226,6 +226,7 @@ Use isolated database fixtures and fake queues/HTTP/router gateways where applic
 | SUB-09 | As a subscriber, request a renewal for router A, have it approved, then open the router list. | The request stores `router_id`; approval activates that router only; router A becomes reachable while router B stays forbidden until its own subscription is approved. | Existing: `MobileApiTest` router-scoped approval test |
 | SUB-10 | Activate router A while router B has an active subscription and a separate pending request. | Router B remains active; only pending requests covering router A are approved. | Existing: `SubscriptionServiceTest` |
 | SUB-11 | As a subscriber, request a renewal on the web, complete Topify checkout, and return through the callback or webhook. | The request redirects to the private payment screen; verification creates a linked transaction and activates the request automatically. | Existing: `SubscriptionPaymentFlowTest` |
+| SUB-12 | As a subscriber on mobile, submit a renewal request and then initialize payment for the pending request. | The API returns the Topify hosted checkout URL, the app opens it immediately, and only the request owner can initialize payment; non-pending requests are rejected. | Existing: `SubscriptionPaymentFlowTest` mobile payment tests |
 
 ### Notifications
 

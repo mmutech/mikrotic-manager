@@ -8,6 +8,7 @@ use App\Models\Subscription;
 use App\Models\Transaction;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request as ClientRequest;
 use Illuminate\Support\Facades\Http;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -186,6 +187,102 @@ class SubscriptionPaymentFlowTest extends TestCase
         $this->assertSame('active', $pending->fresh()->status);
         $this->assertSame(TransactionStatus::Paid, $transaction->fresh()->status);
         $this->assertTrue((bool) ($pending->fresh()->metadata['activated_by_payment'] ?? false));
+    }
+
+    public function test_mobile_api_initializes_a_topify_checkout_for_a_pending_request(): void
+    {
+        Http::preventStrayRequests();
+        config()->set('services.topify.public', 'pk_test_mobile');
+
+        $user = User::factory()->create();
+        $user->assignRole('network-admin');
+
+        $router = Router::factory()->create(['name' => 'Mobile Payment Router']);
+        $user->routers()->attach($router);
+
+        $pending = Subscription::factory()->pending()->create([
+            'user_id' => $user->id,
+            'router_id' => $router->getKey(),
+            'amount' => 1500,
+            'currency' => 'NGN',
+        ]);
+
+        Http::fake([
+            'https://apipay.topify.ng/api/checkout/initialize' => Http::response([
+                'status' => true,
+                'data' => [
+                    'checkout_url' => 'https://apipay.topify.ng/checkout/mobile-subscription',
+                    'access_code' => 'ACCESS-MOBILE',
+                ],
+            ]),
+        ]);
+
+        $token = $user->createToken('phpunit', ['*'])->plainTextToken;
+
+        $this->withToken($token)
+            ->postJson("/api/v1/subscription/{$pending->getKey()}/payment")
+            ->assertOk()
+            ->assertJsonPath(
+                'data.payment.authorization_url',
+                'https://apipay.topify.ng/checkout/mobile-subscription',
+            );
+
+        $transaction = Transaction::query()
+            ->where('subscription_id', $pending->getKey())
+            ->latest()
+            ->firstOrFail();
+
+        $this->assertSame(TransactionStatus::Pending, $transaction->status);
+        $this->assertSame(
+            'https://apipay.topify.ng/checkout/mobile-subscription',
+            $transaction->metadata['authorization_url'],
+        );
+
+        Http::assertSent(function (ClientRequest $request): bool {
+            return $request->url() === 'https://apipay.topify.ng/api/checkout/initialize'
+                && $request['amount'] === 150000
+                && $request['public_key'] === 'pk_test_mobile'
+                && $request->hasHeader('Authorization', 'Bearer pk_test_mobile');
+        });
+    }
+
+    public function test_mobile_subscription_payment_is_private_to_the_request_owner(): void
+    {
+        $owner = User::factory()->create();
+        $owner->assignRole('network-admin');
+
+        $router = Router::factory()->create();
+        $pending = Subscription::factory()->pending()->create([
+            'user_id' => $owner->id,
+            'router_id' => $router->getKey(),
+            'amount' => 1500,
+            'currency' => 'NGN',
+        ]);
+
+        $other = User::factory()->create();
+        $other->assignRole('network-admin');
+
+        $this->withToken($other->createToken('phpunit', ['*'])->plainTextToken)
+            ->postJson("/api/v1/subscription/{$pending->getKey()}/payment")
+            ->assertForbidden();
+    }
+
+    public function test_mobile_subscription_payment_rejects_a_request_that_is_not_pending(): void
+    {
+        $user = User::factory()->create();
+        $user->assignRole('network-admin');
+
+        $subscription = Subscription::factory()->create([
+            'user_id' => $user->id,
+            'status' => 'active',
+            'amount' => 1500,
+            'currency' => 'NGN',
+        ]);
+
+        $this->withToken($user->createToken('phpunit', ['*'])->plainTextToken)
+            ->postJson("/api/v1/subscription/{$subscription->getKey()}/payment")
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('subscription');
     }
 
     public function test_a_subscription_payment_page_is_private_to_its_owner(): void

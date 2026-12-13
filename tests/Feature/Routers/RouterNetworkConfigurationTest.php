@@ -546,7 +546,7 @@ class RouterNetworkConfigurationTest extends TestCase
         $gateway->method('hotspotUserProfiles')->willReturn([
             [
                 'id' => '*1',
-                'name' => 'staff-access',
+                'name' => 'staff access',
                 'rate_limit' => '512k/2048k',
                 'shared_users' => '2',
             ],
@@ -561,7 +561,7 @@ class RouterNetworkConfigurationTest extends TestCase
             ->call('openDeleteHotspotProfileConfirmation', '*1')
             ->assertSet('confirmationDialog', 'delete_hotspot_profile')
             ->assertSet('deletingHotspotProfileId', '*1')
-            ->assertSet('deletingHotspotProfileName', 'staff-access')
+            ->assertSet('deletingHotspotProfileName', 'staff access')
             ->assertSee('Delete Hotspot user profile?')
             ->call('deleteRouterHotspotUserProfile')
             ->assertSet('confirmationDialog', '')
@@ -577,7 +577,7 @@ class RouterNetworkConfigurationTest extends TestCase
 
         $this->assertEquals([
             'profile_id' => '*1',
-            'profile_name' => 'staff-access',
+            'profile_name' => 'staff access',
             'expected_rate_limit' => '512k/2048k',
             'expected_shared_users' => 2,
         ], $routerJob->payload);

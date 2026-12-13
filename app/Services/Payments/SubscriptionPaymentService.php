@@ -53,7 +53,14 @@ class SubscriptionPaymentService
             ->latest()
             ->first();
 
-        if ($existing && ($existing->metadata['authorization_url'] ?? null)) {
+        // Reuse a recent checkout so a double tap does not create duplicate
+        // transactions, but generate a fresh one once the hosted checkout has
+        // likely expired (Topify checkout links last about 30 minutes).
+        if (
+            $existing
+            && ($existing->metadata['authorization_url'] ?? null)
+            && $existing->created_at?->gt(now()->subMinutes(20))
+        ) {
             return [
                 'authorization_url' => (string) $existing->metadata['authorization_url'],
                 'access_code' => $existing->metadata['access_code'] ?? null,

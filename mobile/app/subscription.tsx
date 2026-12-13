@@ -90,12 +90,17 @@ export default function SubscriptionScreen() {
   }
 
   async function openPayment(subscriptionId: Identifier): Promise<void> {
+    setNotice('Opening the secure payment platform. Complete the checkout, then return to the app.');
+
     const result = await payment.run(subscriptionId);
 
-    if (result) {
-      setNotice('Complete your subscription payment in the payment platform.');
-      await resource.reload();
+    if (!result) {
+      setNotice('The payment platform could not be opened. Use the pending request below to try again.');
+      return;
     }
+
+    await resource.reload();
+    setNotice('Payment window closed. Your subscription activates automatically once the payment is confirmed.');
   }
 
   const expiringSoonRouters = routerStates.filter((router) => router.expiring_soon || router.status === 'expiring_soon');

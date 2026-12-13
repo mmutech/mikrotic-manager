@@ -1398,8 +1398,8 @@ class MikrotikRouterGateway implements RouterGateway
             throw RouterProbeException::configuration('The Hotspot profile identifier is invalid.');
         }
 
-        if (preg_match('/\A[A-Za-z0-9][A-Za-z0-9._-]{0,63}\z/', $profileName) !== 1) {
-            throw RouterProbeException::configuration('The Hotspot profile name must use 1 to 64 letters, numbers, dots, underscores, or hyphens.');
+        if ($profileName === '') {
+            throw RouterProbeException::configuration('The Hotspot profile name must not be empty.');
         }
 
         if ($expectedSharedUsers < 1) {
